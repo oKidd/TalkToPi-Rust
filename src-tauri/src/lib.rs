@@ -35,6 +35,7 @@ struct AppState {
     project_websites: Mutex<HashSet<String>>,
     agent_logs: Mutex<HashMap<String, Vec<Value>>>,
     active_agents: Mutex<HashSet<String>>,
+    agent_activities: Mutex<HashMap<String, (bool, String)>>,
     pi_processes: Mutex<HashMap<String, (String, String, u32)>>,
 }
 
@@ -680,6 +681,13 @@ fn emit_agent_activity(app: &AppHandle, chat_id: &str, busy: bool, writing: bool
                 .any(|(_, agent_id, _)| agent_id == chat_id)
         })
         .unwrap_or(false);
+    if let Ok(mut activities) = app.state::<AppState>().agent_activities.lock() {
+        if busy {
+            activities.insert(chat_id.to_owned(), (writing, activity.to_owned()));
+        } else {
+            activities.remove(chat_id);
+        }
+    }
     let _=app.emit("talk:agent-activity",json!({"chatId":chat_id,"agentId":chat_id,"busy":busy,"writing":writing,"connected":connected,"activity":activity}));
 }
 fn record_agent_log(app: &AppHandle, state: &AppState, chat_id: &str, stream: &str, text: String) {
@@ -1201,7 +1209,9 @@ fn run_pi(
     if ["off", "minimal", "low", "medium", "high", "xhigh", "max"].contains(&thinking) {
         command.args(["--thinking", thinking]);
     }
-    command.arg(text);
+    // Pi reads piped stdin as the initial message. Passing the full message as
+    // a CLI argument exceeds Windows' command-line limit for long prompts.
+    command.stdin(std::process::Stdio::piped());
     for path in &image_paths {
         command.arg(format!("@{}", path.to_string_lossy()));
     }
@@ -1219,10 +1229,22 @@ fn run_pi(
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn();
-    for path in image_paths {
-        let _ = fs::remove_file(path);
-    }
-    let mut child = spawn.map_err(|e| format!("No se pudo iniciar Node/Pi: {e}"))?;
+    let mut child = spawn.map_err(|e| {
+        for path in &image_paths {
+            let _ = fs::remove_file(path);
+        }
+        format!("No se pudo iniciar Node/Pi: {e}")
+    })?;
+    let prompt = text.to_owned();
+    let stdin = child.stdin.take();
+    let prompt_writer = std::thread::spawn(move || -> std::io::Result<()> {
+        use std::io::Write;
+        if let Some(mut stdin) = stdin {
+            stdin.write_all(prompt.as_bytes())?;
+        }
+        // Dropping stdin signals EOF so Pi can process the complete prompt.
+        Ok(())
+    });
     let pid = child.id();
     if let Ok(mut processes) = app.state::<AppState>().pi_processes.lock() {
         processes.insert(
@@ -1394,15 +1416,19 @@ fn run_pi(
     if !pending_delta.is_empty() {
         let _=app.emit("talk:assistant-stream",json!({"chatId":stream_chat_id,"streamId":stream_id,"agentId":agent_id,"name":name,"text":answer,"delta":pending_delta,"time":now_ms()}));
     }
-    let status = child
-        .wait()
-        .map_err(|e| format!("No se pudo esperar a Pi: {e}"))?;
+    let status = child.wait();
+    let prompt_result = prompt_writer.join().map_err(|_| "No se pudo enviar el mensaje a Pi".to_owned());
+    // Pi reads @image paths after spawning; keep them until it exits.
+    for path in image_paths {
+        let _ = fs::remove_file(path);
+    }
     approval_running.store(false, std::sync::atomic::Ordering::Relaxed);
     let _ = approval_monitor.join();
     if let Ok(mut processes) = app.state::<AppState>().pi_processes.lock() {
         processes.remove(stream_id);
     }
     let stderr = stderr_thread.join().unwrap_or_default();
+    let status = status.map_err(|e| format!("No se pudo esperar a Pi: {e}"))?;
     let _ = app.emit(
         "talk:assistant-stream",
         json!({"chatId":stream_chat_id,"streamId":stream_id,"done":true}),
@@ -1415,6 +1441,7 @@ fn run_pi(
             stderr.trim().to_owned()
         });
     }
+    prompt_result?.map_err(|e| format!("No se pudo enviar el mensaje a Pi: {e}"))?;
     Ok(final_answer.unwrap_or(answer).trim().to_owned())
 }
 
@@ -1721,13 +1748,32 @@ fn status_with_project_runtime(state: &Value, app_state: &AppState) -> Value {
     if let Ok(logs) = app_state.project_logs.lock() {
         result["projectTerminalIds"] = json!(logs.keys().collect::<Vec<_>>());
     }
-    if let (Ok(active), Some(chats)) = (
-        app_state.active_agents.lock(),
+    if let Ok(active) = app_state.active_agents.lock() {
+        if let Some(chats) = result["chats"].as_array_mut() {
+            for chat in chats {
+                if let Some(id) = chat["id"].as_str() {
+                    chat["busy"] = json!(active.contains(id));
+                }
+            }
+        }
+        if let Some(groups) = result["groups"].as_array_mut() {
+            for group in groups {
+                let busy_members: Vec<String> = group["memberIds"].as_array().into_iter().flatten()
+                    .filter_map(Value::as_str).filter(|id| active.contains(*id))
+                    .map(str::to_owned).collect();
+                group["busy"] = json!(!busy_members.is_empty());
+                group["busyMemberIds"] = json!(busy_members);
+            }
+        }
+    }
+    if let (Ok(activities), Some(chats)) = (
+        app_state.agent_activities.lock(),
         result["chats"].as_array_mut(),
     ) {
         for chat in chats {
-            if let Some(id) = chat["id"].as_str() {
-                chat["busy"] = json!(active.contains(id));
+            if let Some((writing, activity)) = chat["id"].as_str().and_then(|id| activities.get(id)) {
+                chat["writing"] = json!(writing);
+                chat["activity"] = json!(activity);
             }
         }
     }
@@ -2624,7 +2670,7 @@ fn resource_usage() -> Value {
     }
     let total = system.total_memory();
     let available = system.available_memory();
-    json!({"cpuPercent":cpu.clamp(0.0,100.0).round() as u32,"memoryMB":(memory as f64/1_048_576.0).round() as u32,"memoryAvailableMB":(available as f64/1_048_576.0).round() as u32,"memoryPercent":if total>0{(memory as f64/total as f64*100.0).clamp(0.0,100.0).round() as u32}else{0},"memoryScope":"tree","memoryTreeComplete":true,"memorySampleAgeSeconds":0,"memoryBreakdownMB":breakdown,"processDetails":details,"processes":{"pi":processes.get("pi").copied().unwrap_or(0),"projects":0,"moonshine":processes.get("moonshine").copied().unwrap_or(0),"tts":processes.get("tts").copied().unwrap_or(0),"auxiliary":processes.get("auxiliary").copied().unwrap_or(0)}})
+    json!({"cpuPercent":(cpu/system.cpus().len().max(1) as f64).clamp(0.0,100.0).round() as u32,"memoryMB":(memory as f64/1_048_576.0).round() as u32,"memoryAvailableMB":(available as f64/1_048_576.0).round() as u32,"memoryPercent":if total>0{(memory as f64/total as f64*100.0).clamp(0.0,100.0).round() as u32}else{0},"memoryScope":"tree","memoryTreeComplete":true,"memorySampleAgeSeconds":0,"memoryBreakdownMB":breakdown,"processDetails":details,"processes":{"pi":processes.get("pi").copied().unwrap_or(0),"projects":0,"moonshine":processes.get("moonshine").copied().unwrap_or(0),"tts":processes.get("tts").copied().unwrap_or(0),"auxiliary":processes.get("auxiliary").copied().unwrap_or(0)}})
 }
 #[derive(Clone)]
 struct UpdateAsset {
@@ -7143,7 +7189,7 @@ pub fn run() {
             } else if migrate_voice_engine || project_command_files_changed {
                 save(app.handle(), &loaded).map_err(std::io::Error::other)?;
             }
-            app.manage(AppState { data:Mutex::new(loaded), dictation:Mutex::new(None), call_state:Mutex::new(json!({"connected":false,"dialing":false,"muted":false,"workerReady":false,"participantIds":[],"deafenedIds":[],"focusedId":"","activeGroupId":"","dialingTargetId":"","speechChatId":"","speechId":null,"activity":"Listo","level":0,"error":""})), call_dock:Mutex::new(json!({"corner":"top-right","margin":16,"scale":1.0,"preview":false,"hidden":false,"previewChatId":"","profile":{"selfName":"Tú","selfColor":"#7254c8","selfPhoto":"","selfDeafened":false,"agentPhotos":{}}})), speech_queue:Mutex::new(Vec::new()), theme_watcher:Mutex::new(None), project_servers:Mutex::new(HashMap::new()), project_logs:Mutex::new(HashMap::new()), project_phases:Mutex::new(HashMap::new()), project_commands:Mutex::new(HashMap::new()), project_stopping:Mutex::new(HashSet::new()), project_error_counts:Mutex::new(HashMap::new()), project_websites:Mutex::new(HashSet::new()), agent_logs:Mutex::new(HashMap::new()), active_agents:Mutex::new(HashSet::new()), pi_processes:Mutex::new(HashMap::new()) });
+            app.manage(AppState { data:Mutex::new(loaded), dictation:Mutex::new(None), call_state:Mutex::new(json!({"connected":false,"dialing":false,"muted":false,"workerReady":false,"participantIds":[],"deafenedIds":[],"focusedId":"","activeGroupId":"","dialingTargetId":"","speechChatId":"","speechId":null,"activity":"Listo","level":0,"error":""})), call_dock:Mutex::new(json!({"corner":"top-right","margin":16,"scale":1.0,"preview":false,"hidden":false,"previewChatId":"","profile":{"selfName":"Tú","selfColor":"#7254c8","selfPhoto":"","selfDeafened":false,"agentPhotos":{}}})), speech_queue:Mutex::new(Vec::new()), theme_watcher:Mutex::new(None), project_servers:Mutex::new(HashMap::new()), project_logs:Mutex::new(HashMap::new()), project_phases:Mutex::new(HashMap::new()), project_commands:Mutex::new(HashMap::new()), project_stopping:Mutex::new(HashSet::new()), project_error_counts:Mutex::new(HashMap::new()), project_websites:Mutex::new(HashSet::new()), agent_logs:Mutex::new(HashMap::new()), active_agents:Mutex::new(HashSet::new()), agent_activities:Mutex::new(HashMap::new()), pi_processes:Mutex::new(HashMap::new()) });
             if let Err(error)=start_theme_watcher(app.handle().clone()){eprintln!("No se pudo vigilar los temas CSS: {error}");}
             Ok(())
         })

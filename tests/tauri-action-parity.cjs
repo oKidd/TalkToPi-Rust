@@ -402,6 +402,17 @@ test('asignar proyecto conserva el selector elegido y aplica a uno o todos los a
   assert.match(assign, /validate_project_assignment/);
 });
 
+test('las imágenes adjuntas permanecen disponibles hasta que Pi termine de leerlas', () => {
+  const start = tauriRust.indexOf('fn run_pi(');
+  assert.ok(start >= 0);
+  const end = tauriRust.indexOf('\nfn data_path(', start);
+  const prompt = tauriRust.slice(start, end);
+  const spawn = prompt.indexOf('.spawn();');
+  const wait = prompt.indexOf('child.wait()');
+  const cleanup = prompt.indexOf('for path in image_paths {');
+  assert.ok(spawn >= 0 && wait > spawn && cleanup > wait);
+});
+
 test('el visor Tauri descarga imágenes remotas para copiarlas al portapapeles', () => {
   const start = tauriRust.indexOf('fn viewer_image_bytes(');
   const end = tauriRust.indexOf('\nfn uuid()', start);

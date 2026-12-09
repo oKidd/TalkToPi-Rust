@@ -49,5 +49,8 @@ def list_input_devices(sounddevice):
         if normalized in seen:
             continue
         seen.add(normalized)
-        result.append({'id': index, 'name': name})
+        # PortAudio may return undecodable device-name bytes as lone surrogates.
+        # JSON cannot represent those code points (serde_json rejects them).
+        safe_name = re.sub(r'[\ud800-\udfff]', '\ufffd', name)
+        result.append({'id': index, 'name': safe_name})
     return result

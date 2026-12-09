@@ -64,7 +64,7 @@ async function getWindowsProcessTreeMemory(roots,projectPaths){
   return processTreeMemoryScan;
 }
 async function resourceUsage(){
-  const metrics=app.getAppMetrics(),cpuPercent=Math.min(100,Math.round(metrics.reduce((sum,item)=>sum+(item.cpu?.percentCPUUsage||0),0))),electronMemory=metrics.reduce((sum,item)=>sum+(item.memory?.workingSetSize||0),0)*1024,available=os.freemem();
+  const metrics=app.getAppMetrics(),cpuPercent=Math.min(100,Math.round(metrics.reduce((sum,item)=>sum+(item.cpu?.percentCPUUsage||0),0)/Math.max(1,os.cpus().length))),electronMemory=metrics.reduce((sum,item)=>sum+(item.memory?.workingSetSize||0),0)*1024,available=os.freemem();
   const tracked=[...managedChildren].filter(([child,info])=>childIsAlive(child)&&info.kind!=='memory-scan'),roots=new Map([[process.pid,'electron']]);
   for(const [child,{kind}] of tracked)if(Number.isInteger(child.pid)&&child.pid>0&&!roots.has(child.pid))roots.set(child.pid,kind);
   for(const metric of metrics){const pid=Number(metric.pid);if(Number.isInteger(pid)&&pid>0&&!roots.has(pid))roots.set(pid,'electron');}
