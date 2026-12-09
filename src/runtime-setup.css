@@ -1,0 +1,18 @@
+.whisper-runtime-card {
+  display: grid;
+  gap: 8px;
+  margin-top: 22px;
+  padding: 14px;
+  border: 1px solid #393440;
+  border-radius: 10px;
+  background: #201f26;
+}
+.whisper-runtime-card>strong { color: #e1d9e8; font-size: 11px; }
+.whisper-runtime-card>small { margin: 0 !important; color: #a9a2b0 !important; font-size: 10px !important; line-height: 1.5; }
+.whisper-runtime-card>div { display: flex; flex-wrap: wrap; gap: 7px; }
+.whisper-runtime-card .settings-deafen { margin-top: 2px; }
+.data-backup-settings>strong { display: block; margin: 8px 0; color: #ded7e6; font-size: 12px; }
+.data-backup-settings>p { color: #a9a2b0; font-size: 10px; line-height: 1.6; }
+.data-backup-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.data-backup-actions button { display: inline-flex; align-items: center; gap: 7px; }
+.data-backup-notice { display: block; margin-top: 11px !important; color: #b9a6ce !important; overflow-wrap: anywhere; }

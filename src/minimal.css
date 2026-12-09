@@ -1,0 +1,15 @@
+/* Interfaz de llamada más despejada; la actividad y el chat siguen accesibles a demanda. */
+.app-shell{background:#111318}
+.compact-topbar{height:49px;padding:0 18px;gap:12px;background:#16171d}
+.compact-location,.topbar-actions{display:flex;align-items:center;gap:10px;min-width:0}
+.compact-location{font-size:12px;color:#b1afbb}.compact-location>svg{color:#ad91d3;flex:none}.compact-location strong{font-weight:600;color:#eceaf1;white-space:nowrap}.compact-location>span{color:#6f6d79}
+.compact-folder{min-width:0;max-width:210px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;background:none;border:0;color:#9995a6;padding:4px 0;text-align:left;cursor:pointer;font-size:11px}.compact-folder:hover:not(:disabled){color:#d3b7f4}.compact-folder:disabled{cursor:default}
+.compact-topbar .window-label{margin:0 5px 0 auto;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:10px;flex:none}
+.topbar-actions{gap:3px}.topbar-actions .icon-btn.selected{color:#c3a5e8;background:#302838}
+.sidebar{width:208px}.history-empty{min-height:0;overflow:auto}.chat-panel{width:280px}
+.call-orbit{width:96px;height:96px;margin-bottom:24px}.pi-avatar{width:84px;height:84px;border-radius:26px;box-shadow:none;background:#2d243c}.pi-avatar span{font-size:42px}
+.connecting-copy h1{font-size:32px;letter-spacing:-1.1px;margin:14px 0 10px}.connecting-copy p{margin:0 0 24px;max-width:330px}.connecting-screen{padding:24px}
+.join-button{box-shadow:none}.connection-note{margin-top:19px;color:#84828d}.connecting-copy .eyebrow{font-size:9px}
+.participants{max-width:550px;gap:14px}.participant-card{height:245px;max-width:none;background:#1d1d24}.pi-card{background:#231f2b}.participant-center{padding-top:8px}.participant-foot{border-color:#312f38}
+.call-status{margin-bottom:24px}.call-status h2{font-size:20px}.call-status p{font-size:10px}.call-controls{height:70px}
+@media(max-width:950px){.sidebar{width:165px}.chat-panel{width:245px}.call-content{padding:14px}.participants{gap:8px}.participant-card{min-width:135px;height:205px;padding:10px}.avatar-wrap{width:66px;height:66px;border-radius:21px}.you-large{border-radius:50%}.pi-large span{font-size:37px}.participant-center>strong{font-size:13px}.participant-meta{font-size:9px}.participant-foot{font-size:8px}.control-context{display:none}}

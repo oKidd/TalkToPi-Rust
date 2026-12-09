@@ -1,0 +1,104 @@
+{
+  "name": "talktopi",
+  "version": "0.1.1",
+  "description": "Chats privados y llamadas de voz con agentes Pi locales.",
+  "author": "TalkToPi",
+  "private": true,
+  "type": "module",
+  "main": "electron/main.cjs",
+  "scripts": {
+    "dev": "vite --host 127.0.0.1",
+    "build": "tsc -b && vite build",
+    "electron:dev": "concurrently -k \"npm:dev\" \"wait-on http://127.0.0.1:5173 && electron .\"",
+    "electron": "electron .",
+    "tauri": "tauri",
+    "tauri:dev": "tauri dev",
+    "tauri:build": "tauri build",
+    "prepare:runtimes:win": "node scripts/prepare-windows-runtimes.cjs",
+    "dist:win": "npm run build && npm run prepare:runtimes:win && electron-builder --win nsis",
+    "publish:win": "npm run build && npm run prepare:runtimes:win && electron-builder --win nsis --publish always",
+    "test": "node --test tests/*.cjs",
+    "bench:edge-tts": "node scripts/bench-edge-tts.cjs"
+  },
+  "dependencies": {
+    "@earendil-works/pi-coding-agent": "^1.7.0",
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-clipboard-manager": "^2.5.0",
+    "@vitejs/plugin-react": "^4.3.4",
+    "concurrently": "^9.1.2",
+    "electron-updater": "^6.8.11",
+    "highlight.js": "^10.7.3",
+    "lucide-react": "^0.468.0",
+    "react": "^18.3.1",
+    "react-dom": "^18.3.1",
+    "react-markdown": "^10.1.0",
+    "react-virtuoso": "^4.18.24",
+    "remark-gfm": "^4.0.1",
+    "vite": "^6.0.5",
+    "wait-on": "^8.0.1"
+  },
+  "build": {
+    "appId": "dev.talktopi.app",
+    "productName": "TalkToPi",
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/@earendil-works/pi-coding-agent/**",
+      "node_modules/@earendil-works/pi-*/**",
+      "whisper/**",
+      "electron/permission-gate.mjs"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "afterPack": "scripts/verify-windows-package.cjs",
+    "extraResources": [
+      {
+        "from": "runtime-assets/win",
+        "to": "runtime",
+        "filter": [
+          "python/**",
+          "git/**"
+        ]
+      }
+    ],
+    "files": [
+      "dist/**",
+      "electron/**",
+      "whisper/**",
+      "package.json",
+      "node_modules/**",
+      "!node_modules/7zip-bin/**"
+    ],
+    "win": {
+      "target": [
+        "nsis"
+      ],
+      "icon": "electron/logo-pi-chat.ico",
+      "requestedExecutionLevel": "asInvoker",
+      "artifactName": "TalkToPi-${version}-Setup-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "oKidd",
+        "repo": "TalkToPi",
+        "releaseType": "release"
+      }
+    ]
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.0",
+    "@types/react": "^18.3.12",
+    "@types/react-dom": "^18.3.1",
+    "7zip-bin": "^5.2.0",
+    "electron": "^45.5.0",
+    "electron-builder": "^26.18.0",
+    "node": "^22.19.0",
+    "typescript": "~5.6.2"
+  }
+}

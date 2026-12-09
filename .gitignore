@@ -1,0 +1,10 @@
+node_modules/
+release/
+dist/
+/src-tauri/target/
+runtime-assets/
+.runtime-downloads/
+.venv/
+*.pyc
+__pycache__/
+*.tsbuildinfo

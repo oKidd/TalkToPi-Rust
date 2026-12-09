@@ -1,0 +1,74 @@
+/* Native scrollbars stay functional but hidden; React renders minimal overlay thumbs. */
+* {
+  scrollbar-width: none !important;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+}
+
+.custom-scrollbar-track {
+  position: fixed;
+  z-index: 55;
+  box-sizing: border-box;
+  overflow: visible;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .16s ease;
+}
+
+.custom-scrollbar-track.visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.custom-scrollbar-track[hidden] {
+  display: none;
+}
+
+.custom-scrollbar-thumb {
+  position: absolute;
+  display: block;
+  box-sizing: border-box;
+  border: 0;
+  border-radius: 99px;
+  background: rgba(157, 132, 181, .66);
+  opacity: .78;
+  cursor: grab;
+  touch-action: none;
+  outline: 0;
+  transition: background-color .12s, opacity .12s, box-shadow .12s;
+}
+
+.custom-scrollbar-track.vertical .custom-scrollbar-thumb {
+  min-height: 22px;
+}
+
+.custom-scrollbar-track.horizontal .custom-scrollbar-thumb {
+  min-width: 22px;
+}
+
+.custom-scrollbar-thumb:hover,
+.custom-scrollbar-thumb:focus-visible {
+  background: rgba(190, 163, 215, .88);
+  opacity: 1;
+}
+
+.custom-scrollbar-thumb:focus-visible {
+  box-shadow: 0 0 0 2px rgba(177, 139, 231, .28);
+}
+
+.custom-scrollbar-thumb:active {
+  background: rgba(204, 178, 228, .95);
+  cursor: grabbing;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .custom-scrollbar-track,
+  .custom-scrollbar-thumb {
+    transition: none;
+  }
+}

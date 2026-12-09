@@ -1,0 +1,39 @@
+/* Noise is painted as a repeating SVG background layer, never as an overlay. */
+.app-shell.grain-enabled {
+  background-image: var(--grain-texture);
+  background-repeat: repeat;
+  background-size: var(--grain-size) var(--grain-size);
+}
+.app-shell.grain-enabled .dm-sidebar,
+.app-shell.grain-enabled .dm-main,
+.app-shell.grain-enabled .dm-details,
+.app-shell.grain-enabled .files-explorer,
+.app-shell.grain-enabled .git-source-panel {
+  background-image: var(--grain-texture);
+  background-repeat: repeat;
+  background-size: var(--grain-size) var(--grain-size);
+}
+.app-shell.grain-enabled .discovery-dashboard {
+  background-color: #111318;
+  background-image: var(--grain-texture), radial-gradient(ellipse at 50% 0, #68468b1a, transparent 50%);
+  background-repeat: repeat, no-repeat;
+  background-size: var(--grain-size) var(--grain-size), auto;
+}
+.settings-grain > strong { display: block; color: #e2dce8; font-size: 12px; }
+.settings-grain > p { margin: 6px 0 14px; color: #aaa4b1; font-size: 10px; line-height: 1.5; }
+.settings-grain label { display: flex; align-items: center; justify-content: space-between; margin: 15px 0 6px; color: #d4cbdc; font-size: 11px; }
+.settings-grain label span { padding: 3px 7px; border: 1px solid #51415f; border-radius: 6px; background: #352b42; color: #bd9be9; font-size: 10px; font-variant-numeric: tabular-nums; }
+.settings-dock-range,
+.settings-dock-range:focus,
+.settings-dock-range:focus-visible { outline: none !important; box-shadow: none !important; }
+.settings-dock-range:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 3px #b18be755; }
+.settings-dock-range:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 3px #b18be755; }
+.settings-switch-row { width: 100%; min-height: 40px; display: flex; align-items: center; justify-content: space-between; gap: 14px; margin: 8px 0 12px; padding: 0; border: 0; background: transparent; color: #d4cbdc; text-align: left; cursor: pointer; }
+.settings-switch-row > span { min-width: 0; display: flex; align-items: center; gap: 8px; font-size: 11px; }
+.settings-switch-row > span svg { flex: none; color: #bda0e0; }
+.settings-switch-track { position: relative; width: 36px; height: 20px; flex: none; border: 1px solid #55515e; border-radius: 999px; background: #292832; transition: background-color .16s,border-color .16s; }
+.settings-switch-track b { position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: #aaa6b1; transition: transform .16s,background-color .16s; }
+.settings-switch-row.enabled .settings-switch-track { border-color: #806399; background: #49324f; }
+.settings-switch-row.enabled .settings-switch-track b { transform: translateX(16px); background: #f0d5ff; }
+.settings-switch-row:focus-visible { outline: 2px solid #b18be7; outline-offset: 3px; border-radius: 5px; }
+.settings-switch-row:disabled { opacity: .5; cursor: not-allowed; }

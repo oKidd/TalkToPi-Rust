@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none" color="#171717">
+  <style>
+    .pi-blink{transform-box:fill-box;transform-origin:center;animation:pi-blink 4.8s infinite;}
+    @keyframes pi-blink{0%,92%,100%{transform:scaleY(1)}94%{transform:scaleY(.08)}96%{transform:scaleY(1)}97%{transform:scaleY(.08)}98%{transform:scaleY(1)}}
+    @media(prefers-reduced-motion:reduce){.pi-blink{animation:none}}
+  </style>
+  <title>Isotipo TalkToPi negro</title>
+  <path d="M12 9.5h40a4.5 4.5 0 0 1 4.5 4.5v29a4.5 4.5 0 0 1-4.5 4.5H31L18 56V47.5h-6A4.5 4.5 0 0 1 7.5 43V14A4.5 4.5 0 0 1 12 9.5Z" stroke="currentColor" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <g class="pi-blink" fill="currentColor">
+    <path d="M163 0V530H8V688H551V530H396V0Z" transform="translate(17.7849 40.4987) scale(0.026888 -0.026888)"/>
+    <path d="M163 0V530H8V688H551V530H396V0Z" transform="translate(31.1849 40.4987) scale(0.026888 -0.026888)"/>
+  </g>
+</svg>

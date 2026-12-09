@@ -1,0 +1,20 @@
+/* Movimientos breves y discretos para que la interfaz se sienta fluida. */
+@keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes dm-message-arrive { from { opacity: 0; transform: translateY(9px) scale(.992); } to { opacity: 1; transform: translateY(0) scale(1); } }
+.dm-message.dm-message-enter { animation: dm-message-arrive 240ms cubic-bezier(.2,.75,.25,1) both; }
+.dm-message.pi.dm-message-enter .dm-message-content { animation: ui-fade-in 260ms ease-out both; }
+@keyframes ui-pop-in { from { opacity: 0; transform: translateY(12px) scale(.97); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes ui-slide-in-right { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ui-slide-in-up { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
+.audio-overlay { animation: ui-fade-in 210ms ease-out both; }
+.audio-dialog { animation: ui-pop-in 250ms cubic-bezier(.2,.8,.2,1) both; }
+.dm-details { animation: ui-slide-in-right 230ms cubic-bezier(.2,.8,.2,1) both; }
+.private-agent-menu,.dm-mention-suggestions { transform-origin: bottom left; animation: ui-pop-in 190ms cubic-bezier(.2,.8,.2,1) both; }
+.dm-attachments,.dm-typing,.dm-error,.dm-intro,.dm-call-panel { animation: ui-slide-in-up 210ms ease-out both; }
+.dm-contact,.dm-group,.dm-project,.dm-audio,.dm-header-actions .icon-btn,.private-control,.invite-option,.settings-nav button { transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease, transform 150ms ease, opacity 150ms ease; }
+.dm-contact:hover,.dm-group:hover,.invite-option:hover:not(:disabled) { transform: translateX(2px); }
+.private-control:hover,.dm-header-actions .icon-btn:hover { transform: translateY(-1px); }
+
+@media (prefers-reduced-motion: reduce) {
+  *,*::before,*::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}

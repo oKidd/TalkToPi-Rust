@@ -1,0 +1,433 @@
+/* TalkToPi Light mode — import this file in Settings > Appearance. */
+:root {
+  color-scheme: light;
+  --tp-bg: #eef0f5;
+  --tp-surface: #ffffff;
+  --tp-surface-soft: #f1f2f7;
+  --tp-surface-hover: #e9e7f0;
+  --tp-border: #d7dae4;
+  --tp-text: #252431;
+  --tp-muted: #6f7180;
+  --tp-accent: #70469d;
+  --tp-accent-soft: #f0eafa;
+  --tp-accent-border: #d8c8e8;
+  --tp-shadow: 0 10px 28px #3030490d;
+  --tp-focus: #7651a2;
+  --tp-danger: #ad4050;
+  --tp-success: #247657;
+  --a11y-text-high: #171620;
+  --a11y-muted-high: #292735;
+  --a11y-border-high: #555463;
+  --a11y-focus: #70420a;
+}
+
+::selection { background: #d9c8ed; color: #241b30; }
+
+.app-shell.dm-app {
+  color-scheme: light;
+  color: var(--tp-text) !important;
+  background: var(--tp-bg) !important;
+}
+.app-shell.dm-app .topbar,
+.app-shell.dm-app .window-bar,
+.app-shell.dm-app .dm-sidebar,
+.app-shell.dm-app .dm-main,
+.app-shell.dm-app .dm-details,
+.app-shell.dm-app .dm-activity-bar,
+.app-shell.dm-app .git-diff-view,
+.app-shell.dm-app .git-source-panel,
+.app-shell.dm-app .files-explorer {
+  background-color: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app .dm-sidebar,
+.app-shell.dm-app .dm-activity-bar { background-color: #eceef4 !important; }
+.app-shell.dm-app .dm-details { background-color: #f4f5f9 !important; }
+.app-shell.dm-app .dm-header,
+.app-shell.dm-app .dm-details-heading,
+.app-shell.dm-app .dm-sidebar-title,
+.app-shell.dm-app .topbar,
+.app-shell.dm-app .window-bar,
+.app-shell.dm-app .git-panel-heading,
+.app-shell.dm-app .files-explorer-header,
+.app-shell.dm-app .files-toolbar {
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app .window-title,
+.app-shell.dm-app .dm-sidebar-label,
+.app-shell.dm-app .dm-header-person small,
+.app-shell.dm-app .dm-message-meta time,
+.app-shell.dm-app .dm-project small,
+.app-shell.dm-app .dm-footer-hint,
+.app-shell.dm-app .dm-context-usage,
+.app-shell.dm-app .dm-details-block small,
+.app-shell.dm-app .dm-details-profile span,
+.app-shell.dm-app .dm-activity small {
+  color: var(--tp-muted) !important;
+}
+
+/* Sidebar, chats, groups and project dock */
+.app-shell.dm-app .dm-contact,
+.app-shell.dm-app .dm-group-row.active,
+.app-shell.dm-app .dm-group.active,
+.app-shell.dm-app .dm-contact.active,
+.app-shell.dm-app .dm-project-row,
+.app-shell.dm-app .dm-resource-card,
+.app-shell.dm-app .dm-pinned-panel {
+  background: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+  box-shadow: 0 2px 8px #25243a0a;
+}
+.app-shell.dm-app .dm-contact:hover,
+.app-shell.dm-app .dm-group-row:hover,
+.app-shell.dm-app .dm-project-select:hover:not(:disabled),
+.app-shell.dm-app .dm-audio:hover,
+.app-shell.dm-app .dm-dock-button:hover,
+.app-shell.dm-app .dm-agent-context-menu button:hover,
+.app-shell.dm-app .dm-pinned-item:hover {
+  background: var(--tp-surface-hover) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app .dm-contact-text strong,
+.app-shell.dm-app .dm-group-title,
+.app-shell.dm-app .dm-project strong,
+.app-shell.dm-app .dm-user-name strong,
+.app-shell.dm-app .dm-resource-heading,
+.app-shell.dm-app .dm-resource-stat strong,
+.app-shell.dm-app .dm-header-person strong,
+.app-shell.dm-app .dm-details-profile strong,
+.app-shell.dm-app .dm-details-block p {
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app .dm-contact-text small,
+.app-shell.dm-app .dm-project,
+.app-shell.dm-app .dm-project-open,
+.app-shell.dm-app .dm-audio,
+.app-shell.dm-app .dm-user-name small,
+.app-shell.dm-app .dm-resource-stat span,
+.app-shell.dm-app .dm-resource-stat strong small {
+  color: var(--tp-muted) !important;
+}
+.app-shell.dm-app .dm-sidebar-dock,
+.app-shell.dm-app .dm-user-dock,
+.app-shell.dm-app .dm-resource-stat,
+.app-shell.dm-app .dm-agent-context-menu,
+.app-shell.dm-app .dm-group-icon-picker,
+.app-shell.dm-app .dm-group-color-picker {
+  background: var(--tp-surface-soft) !important;
+  border-color: var(--tp-border) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app .dm-project,
+.app-shell.dm-app .dm-user-dock,
+.app-shell.dm-app .dm-details-block { border-color: var(--tp-border) !important; }
+
+/* Conversation and message typography */
+.app-shell.dm-app .dm-messages,
+.app-shell.dm-app .dm-conversation,
+.app-shell.dm-app .dm-intro { color: var(--tp-text) !important; }
+.app-shell.dm-app .dm-message-markdown { color: #373642 !important; }
+.app-shell.dm-app .dm-message-markdown h1,
+.app-shell.dm-app .dm-message-markdown h2,
+.app-shell.dm-app .dm-message-markdown h3,
+.app-shell.dm-app .dm-typing-label strong,
+.app-shell.dm-app .dm-message-meta strong,
+.app-shell.dm-app .dm-intro h2 { color: var(--tp-text) !important; }
+.app-shell.dm-app .dm-message-markdown blockquote,
+.app-shell.dm-app .dm-typing-content,
+.app-shell.dm-app .dm-typing-activity,
+.app-shell.dm-app .dm-intro p { color: var(--tp-muted) !important; }
+.app-shell.dm-app .dm-message-markdown code,
+.app-shell.dm-app .dm-message-markdown pre,
+.app-shell.dm-app .dm-rich-link,
+.app-shell.dm-app .dm-message-file,
+.app-shell.dm-app .dm-file-attachment-icon {
+  background: #f1f0f5 !important;
+  border-color: var(--tp-border) !important;
+  color: #383545 !important;
+}
+.app-shell.dm-app .dm-message-markdown pre code { background: transparent !important; }
+.app-shell.dm-app .dm-message-markdown th,
+.app-shell.dm-app .dm-message-markdown td,
+.app-shell.dm-app .dm-message-markdown hr,
+.app-shell.dm-app .dm-time-divider::before,
+.app-shell.dm-app .dm-time-divider::after { border-color: var(--tp-border) !important; }
+.app-shell.dm-app .dm-message.you .dm-message-markdown { color: #27354a !important; }
+.app-shell.dm-app .dm-composer,
+.app-shell.dm-app .dm-prompt-queue {
+  background: #ffffff !important;
+  border-color: #d8d9e1 !important;
+  color: var(--tp-text) !important;
+  box-shadow: 0 3px 12px #25243a0b;
+}
+.app-shell.dm-app .dm-composer textarea,
+.app-shell.dm-app .dm-composer-input-wrap { color: var(--tp-text) !important; }
+.app-shell.dm-app .dm-composer textarea::placeholder { color: #9899a5 !important; }
+.app-shell.dm-app .dm-composer .dm-composer-mic,
+.app-shell.dm-app .dm-composer .dm-composer-attach { color: #777887 !important; }
+.app-shell.dm-app .dm-prompt-queue-toggle,
+.app-shell.dm-app .dm-prompt-queue-item strong { color: var(--tp-text) !important; }
+.app-shell.dm-app .dm-prompt-queue-item:hover,
+.app-shell.dm-app .dm-prompt-queue-toggle:hover { background: var(--tp-surface-hover) !important; }
+.app-shell.dm-app .dm-error { background: #fff0f1 !important; color: #a92f42 !important; border-color: #f0c8cf !important; }
+
+/* Details sidebar and call surfaces */
+.app-shell.dm-app .dm-details-profile { background: linear-gradient(#e9e2f1 0 45px, #f4f5f9 45px) !important; }
+.app-shell.dm-app .dm-call-panel,
+.app-shell.dm-app .dm-call-panel.connected,
+.app-shell.dm-app .dm-call-panel.dialing {
+  background: radial-gradient(circle at 50% 35%, #e9e1f2, #f1f2f7 62%) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app .dm-call-panel p,
+.app-shell.dm-app .dm-call-panel small,
+.app-shell.dm-app .dm-mic-state { color: var(--tp-muted) !important; }
+.app-shell.dm-app .dm-resource-track,
+.app-shell.dm-app .dm-resource-stat > i { background-color: #e3e2e9 !important; }
+
+/* Git, files, dashboard and settings */
+.app-shell.dm-app .git-source-panel,
+.app-shell.dm-app .git-diff-view,
+.app-shell.dm-app .files-explorer,
+.app-shell.dm-app .discovery-dashboard {
+  color: var(--tp-text) !important;
+  background-color: var(--tp-bg) !important;
+}
+.app-shell.dm-app .git-repository-card,
+.app-shell.dm-app .git-branch-row,
+.app-shell.dm-app .git-branch-trigger,
+.app-shell.dm-app .git-commit-card,
+.app-shell.dm-app .git-graph-section,
+.app-shell.dm-app .git-inline-form,
+.app-shell.dm-app .git-skeleton-branch,
+.app-shell.dm-app .git-skeleton-commit,
+.app-shell.dm-app .git-skeleton-section,
+.app-shell.dm-app .git-operation-status,
+.app-shell.dm-app .files-editor,
+.app-shell.dm-app .files-tree-row:hover {
+  background: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app .git-source-panel :is(h1,h2,h3,strong,label,button),
+.app-shell.dm-app .files-explorer :is(h1,h2,h3,strong,label,button),
+.app-shell.dm-app .dm-activity-bar button { color: var(--tp-text); }
+.app-shell.dm-app .git-source-panel :is(p,small,span),
+.app-shell.dm-app .files-explorer :is(p,small) { color: var(--tp-muted); }
+.app-shell.dm-app .audio-overlay,
+.app-shell.dm-app .image-viewer-overlay { background: #25243166 !important; }
+.app-shell.dm-app .audio-dialog,
+.app-shell.dm-app .app-settings-dialog,
+.app-shell.dm-app .delete-dialog {
+  background: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app .settings-nav { background: #f4f3f7 !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .settings-nav > strong,
+.app-shell.dm-app .settings-content :is(h2,strong,label) { color: var(--tp-text) !important; }
+.app-shell.dm-app .settings-nav button { color: #666675 !important; }
+.app-shell.dm-app .settings-nav button:hover,
+.app-shell.dm-app .settings-nav button.active { background: var(--tp-accent-soft) !important; color: var(--tp-accent) !important; }
+.app-shell.dm-app .settings-content p,
+.app-shell.dm-app .settings-content small { color: var(--tp-muted); }
+.app-shell.dm-app .profile-settings input:not([type=range]),
+.app-shell.dm-app .profile-settings select,
+.app-shell.dm-app .settings-combobox-trigger,
+.app-shell.dm-app .settings-custom-css-file,
+.app-shell.dm-app .settings-grain label span {
+  background: var(--tp-surface-soft) !important;
+  border-color: var(--tp-border) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app .settings-deafen,
+.app-shell.dm-app .settings-dock-corners button {
+  background: var(--tp-surface-soft) !important;
+  border-color: var(--tp-border) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app .settings-deafen:hover,
+.app-shell.dm-app .settings-deafen.active,
+.app-shell.dm-app .settings-dock-corners button.active {
+  background: var(--tp-accent-soft) !important;
+  border-color: var(--tp-accent-border) !important;
+  color: var(--tp-accent) !important;
+}
+.app-shell.dm-app .settings-switch-track { background: #e5e4eb; border-color: #c9c7d2; }
+.app-shell.dm-app .settings-switch-row.enabled .settings-switch-track { background: #d8c8e8; border-color: #a987c6; }
+.app-shell.dm-app .settings-switch-track b { background: #fff; box-shadow: 0 1px 3px #0002; }
+.app-shell.dm-app .settings-custom-css-file > small { color: var(--tp-accent) !important; }
+.app-shell.dm-app input[type=range]::-webkit-slider-runnable-track { background: linear-gradient(to right, #9271b2 0%, #9271b2 var(--range-value,50%), #e1dfe7 var(--range-value,50%), #e1dfe7 100%) !important; }
+.app-shell.dm-app input[type=range]::-webkit-slider-thumb { border-color: #8d68b2 !important; }
+.app-shell.dm-app input[type=range]::-moz-range-track { background: #e1dfe7 !important; }
+.app-shell.dm-app input[type=range]::-moz-range-progress { background: #9271b2 !important; }
+.app-shell.dm-app input[type=range]::-moz-range-thumb { border-color: #8d68b2 !important; }
+.app-shell.dm-app .dm-resize-handle::after { background: #d9d9e1; }
+.app-shell.dm-app .dm-resize-handle:hover::after { background: #9271b2; }
+
+/* Remaining panels, menus and editors */
+.app-shell.dm-app .discovery-card,
+.app-shell.dm-app .discovery-weekly-card,
+.app-shell.dm-app .discovery-trust-card,
+.app-shell.dm-app .dm-dashboard-sidebar-card,
+.app-shell.dm-app .files-options-menu,
+.app-shell.dm-app .files-context-menu,
+.app-shell.dm-app .dm-agent-context-menu,
+.app-shell.dm-app .dm-message-context-menu,
+.app-shell.dm-app .dm-mention-suggestions,
+.app-shell.dm-app .dm-model-menu,
+.app-shell.dm-app .settings-combobox-popover,
+.app-shell.dm-app .git-actions-menu {
+  background: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+  box-shadow: 0 8px 24px #25243a14 !important;
+}
+.app-shell.dm-app .discovery-card :is(h2,h3,strong,p,small),
+.app-shell.dm-app .discovery-weekly-card :is(h2,h3,strong,p,small),
+.app-shell.dm-app .discovery-trust-card :is(h2,h3,strong,p,small),
+.app-shell.dm-app .dm-model-menu :is(h2,h3,strong,label,button,small),
+.app-shell.dm-app .files-context-menu button,
+.app-shell.dm-app .files-options-menu button { color: var(--tp-text) !important; }
+.app-shell.dm-app .file-tree-item,
+.app-shell.dm-app .files-tab > button:first-child,
+.app-shell.dm-app .files-editor-path,
+.app-shell.dm-app .files-status,
+.app-shell.dm-app .files-editor-placeholder,
+.app-shell.dm-app .files-editor-placeholder span,
+.app-shell.dm-app .files-editor-placeholder small { color: var(--tp-muted) !important; }
+.app-shell.dm-app .file-tree-item:hover,
+.app-shell.dm-app .file-tree-item.active,
+.app-shell.dm-app .files-options-menu button:hover,
+.app-shell.dm-app .files-context-menu button:hover:not(:disabled),
+.app-shell.dm-app .settings-combobox-options button:hover,
+.app-shell.dm-app .settings-combobox-options button.active { background: var(--tp-surface-hover) !important; color: var(--tp-text) !important; }
+.app-shell.dm-app .files-tabs,
+.app-shell.dm-app .files-tab,
+.app-shell.dm-app .files-editor-toolbar,
+.app-shell.dm-app .files-markdown-switch,
+.app-shell.dm-app .files-tree-notice,
+.app-shell.dm-app .files-image-preview { background-color: var(--tp-surface-soft) !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .files-editor-body textarea,
+.app-shell.dm-app .files-code-highlight,
+.app-shell.dm-app .files-markdown-preview { background: #fff !important; color: #34333e !important; }
+.app-shell.dm-app .files-code-editor textarea { background: transparent !important; }
+.app-shell.dm-app .files-markdown-preview :is(h1,h2,h3,strong) { color: #292735 !important; }
+.app-shell.dm-app .files-markdown-preview pre,
+.app-shell.dm-app .files-markdown-preview code { background: #f1f0f5 !important; color: #55446a !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .files-markdown-preview blockquote { background: #f2f5f8 !important; color: #515565 !important; }
+.app-shell.dm-app .files-markdown-preview th { background: #eee9f4 !important; color: #393344 !important; }
+.app-shell.dm-app .files-markdown-preview tr:nth-child(even) { background: #f7f7fa !important; }
+.app-shell.dm-app .files-action-input,
+.app-shell.dm-app .files-context-menu,
+.app-shell.dm-app .files-options-menu,
+.app-shell.dm-app .dm-model-search { background: var(--tp-surface) !important; color: var(--tp-text) !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .dm-model-search input,
+.app-shell.dm-app .dm-group-title-input { color: var(--tp-text) !important; }
+.app-shell.dm-app .dm-model-menu-tabs,
+.app-shell.dm-app .dm-model-menu-tabs button.active,
+.app-shell.dm-app .dm-model-menu .dm-thinking-card-head > strong { background: var(--tp-surface-soft) !important; color: var(--tp-text) !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .dm-resource-stat > i,
+.app-shell.dm-app .dm-context-track { background: #e1dfe7 !important; }
+.app-shell.dm-app .dm-time-divider { color: var(--tp-muted) !important; }
+.app-shell.dm-app .dm-avatar,
+.app-shell.dm-app .dm-header-avatar,
+.app-shell.dm-app .dm-message-avatar { background-color: #eee7f5 !important; color: #765399 !important; }
+.app-shell.dm-app .dm-message.you .dm-message-avatar { background-color: #e9f0fa !important; color: #4b6f98 !important; }
+.app-shell.dm-app .files-action-submit { background: var(--tp-accent) !important; color: #fff !important; border-color: var(--tp-accent) !important; }
+
+.app-shell.dm-app .theme-manager { border-color: var(--tp-border) !important; }
+.app-shell.dm-app .theme-manager-row,
+.app-shell.dm-app .theme-manager-empty { background: var(--tp-surface) !important; color: var(--tp-text) !important; border-color: var(--tp-border) !important; }
+.app-shell.dm-app .theme-manager-row:hover { background: var(--tp-surface-hover) !important; }
+.app-shell.dm-app .theme-manager-name > strong { color: var(--tp-text) !important; }
+.app-shell.dm-app .theme-manager-name > small,
+.app-shell.dm-app .theme-manager-heading > small { color: var(--tp-muted) !important; }
+.app-shell.dm-app .theme-manager-switch-track { background: #e5e4eb !important; border-color: #c9c7d2 !important; }
+.app-shell.dm-app .theme-manager-switch.enabled .theme-manager-switch-track { background: #d8c8e8 !important; border-color: #a987c6 !important; }
+.app-shell.dm-app .theme-manager-switch-track i { background: #fff !important; }
+.app-shell.dm-app .theme-manager-remove { color: var(--tp-muted) !important; }
+.app-shell.dm-app .theme-manager-remove:hover { background: #fff0f1 !important; color: #a92f42 !important; }
+
+@media (prefers-reduced-motion: reduce) {
+  .app-shell.dm-app *, .app-shell.dm-app *::before, .app-shell.dm-app *::after {
+    scroll-behavior: auto !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* A calmer surface hierarchy, clearer focus, and consistent controls. */
+.app-shell.dm-app :is(button,input:not([type=range]),textarea,select,[role=button]):focus-visible,
+.app-shell.dm-app [tabindex]:focus-visible {
+  outline: 2px solid var(--tp-focus) !important;
+  outline-offset: 2px !important;
+}
+.app-shell.dm-app input[type=range]:focus-visible::-webkit-slider-thumb { box-shadow: 0 0 0 4px #7651a233 !important; }
+.app-shell.dm-app input[type=range]:focus-visible::-moz-range-thumb { box-shadow: 0 0 0 4px #7651a233 !important; }
+.app-shell.dm-app :is(input:not([type=range]),textarea,select,.settings-combobox-trigger,.dm-model-search) {
+  accent-color: var(--tp-accent);
+}
+.app-shell.dm-app :is(.dm-conversation,.dm-messages,.dm-intro,.files-tree,.files-editor-body) { background-color: var(--tp-bg) !important; }
+.app-shell.dm-app :is(.dm-header,.dm-details-heading,.files-explorer-header,.files-toolbar,.git-panel-heading) { background-color: var(--tp-surface) !important; }
+.app-shell.dm-app :is(.dm-sidebar-dock,.dm-pinned-panel,.dm-agent-context-menu,.dm-message-context-menu,.dm-model-menu,.files-context-menu,.files-options-menu,.settings-combobox-popover,.git-actions-menu) {
+  border-radius: 12px !important;
+  box-shadow: var(--tp-shadow) !important;
+}
+.app-shell.dm-app :is(.dm-resource-card,.dm-resource-stat,.dm-project-row,.dm-contact.active,.dm-group-row.active,.dm-group.active,.discovery-card,.discovery-weekly-card,.discovery-trust-card,.git-repository-card,.git-branch-row,.git-commit-card,.files-image-preview,.audio-dialog,.project-assignment-dialog,.group-create-dialog) {
+  box-shadow: 0 2px 10px #3030490a;
+}
+.app-shell.dm-app :is(.dm-contact.active,.dm-group-row.active,.dm-group.active,.file-tree-item.active,.settings-nav button.active) {
+  background-color: var(--tp-accent-soft) !important;
+  color: var(--tp-accent) !important;
+}
+.app-shell.dm-app :is(.dm-message-context-menu button,.dm-agent-context-menu button,.files-context-menu button,.files-options-menu button,.settings-combobox-options button,.git-actions-menu button):hover:not(:disabled) {
+  background: var(--tp-surface-hover) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app :is(.dm-message-context-menu button.danger,.dm-agent-context-menu button.danger,.dm-contact-delete:hover) { color: var(--tp-danger) !important; }
+.app-shell.dm-app :is(.dm-composer,.dm-prompt-queue,.dm-sidebar-dock,.dm-pinned-panel,.audio-dialog,.delete-dialog,.group-create-dialog,.invite-dialog,.project-assignment-dialog) {
+  border-color: var(--tp-border) !important;
+  box-shadow: 0 8px 26px #30304912;
+}
+.app-shell.dm-app :is(.dm-composer,.dm-prompt-queue) { background: var(--tp-surface) !important; }
+.app-shell.dm-app :is(.dm-composer textarea,.dm-model-search input,.dm-group-title-input,.settings-content input:not([type=range]),.settings-content textarea,.settings-content select) {
+  color: var(--tp-text) !important;
+  caret-color: var(--tp-accent);
+}
+.app-shell.dm-app :is(.dm-composer textarea,.settings-content input:not([type=range]),.settings-content textarea,.settings-content select)::placeholder { color: #8a8b98 !important; }
+.app-shell.dm-app :is(.dm-header-actions .icon-btn,.dm-dock-button,.dm-pinned-heading button,.icon-btn,.private-control,.call-chat-toggle) {
+  color: #626373;
+}
+.app-shell.dm-app :is(.dm-header-actions .icon-btn:hover,.dm-dock-button:hover,.dm-pinned-heading button:hover,.icon-btn:hover,.private-control:hover,.call-chat-toggle:hover) {
+  background-color: var(--tp-surface-hover) !important;
+  color: var(--tp-accent) !important;
+}
+.app-shell.dm-app :is(.dm-contact-pin-indicator,.dm-pinned-heading>svg,.dm-project-open,.dm-resource-heading>svg) { color: var(--tp-accent) !important; }
+.app-shell.dm-app :is(.dm-error,.group-create-error,.update-error) { color: var(--tp-danger) !important; }
+.app-shell.dm-app :is(.dm-message-markdown a,.dm-pinned-content .dm-message-markdown a,.files-markdown-preview a) { color: #60408a !important; }
+.app-shell.dm-app .dm-message-markdown a:not(.dm-rich-link):hover { color: var(--tp-accent) !important; }
+.app-shell.dm-app :is(.dm-call-panel,.private-call,.call-focus .dm-main,.call-focus.call-chat-open .call-chat-panel) {
+  background: radial-gradient(ellipse at 50% 0%, #ebe4f4 0%, #f1f2f7 58%, #eef0f5 100%) !important;
+  color: var(--tp-text) !important;
+}
+.app-shell.dm-app :is(.private-call-tile,.private-call-stage-viewport,.call-focus.call-chat-open .call-chat-sidebar-header) {
+  background: var(--tp-surface) !important;
+  color: var(--tp-text) !important;
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app :is(.private-tile-label,.private-tile-state,.private-tile-model,.private-call-heading,.call-chat-sidebar-header) { color: var(--tp-muted) !important; }
+.app-shell.dm-app :is(.dm-message-markdown pre,.files-markdown-preview pre,.files-code-highlight,.files-editor-body textarea) {
+  border-color: var(--tp-border) !important;
+}
+.app-shell.dm-app :is(.dm-message-markdown hr,.dm-time-divider::before,.dm-time-divider::after) { border-color: var(--tp-border) !important; }
+.app-shell.dm-app :is(.dm-sidebar,.dm-details,.dm-activity-bar,.files-explorer,.git-source-panel,.discovery-dashboard) { scrollbar-color: #c4bdcf transparent; }
+.app-shell.dm-app ::-webkit-scrollbar-thumb { background: #c8c3cf; border: 2px solid transparent; background-clip: padding-box; border-radius: 99px; }
+.app-shell.dm-app ::-webkit-scrollbar-thumb:hover { background: #a79caf; border: 2px solid transparent; background-clip: padding-box; }
+.app-shell.dm-app ::-webkit-scrollbar-track { background: transparent; }
+.app-shell.dm-app .dm-resize-handle:hover::after { background: var(--tp-accent) !important; }

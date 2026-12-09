@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "TalkToPi",
+  "version": "0.1.1",
+  "identifier": "dev.talktopi.app",
+  "build": {
+    "beforeDevCommand": "npm run dev",
+    "devUrl": "http://127.0.0.1:1673",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "TalkToPi",
+        "width": 1320,
+        "height": 760,
+        "minWidth": 760,
+        "minHeight": 560,
+        "visible": false,
+        "center": true,
+        "decorations": false,
+        "shadow": false
+      }
+    ],
+    "security": {
+      "csp": null,
+      "assetProtocol": { "enable": true, "scope": ["$APPDATA/attachments/**", "$RESOURCE/**"] }
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": "all",
+    "icon": ["icons/icon.ico"],
+    "resources": {
+      "../node_modules/node/bin/node.exe": "node/node.exe",
+      "../node_modules/@earendil-works/pi-coding-agent/dist/bundle": "pi/bundle",
+      "../electron/permission-gate.mjs": "pi/permission-gate.mjs",
+      "../electron/discovery-feed.cjs": "pi/discovery-feed.cjs",
+      "../runtime-assets/win/python": "runtime/python",
+      "../runtime-assets/win/git": "runtime/git",
+      "../whisper": "whisper"
+    },
+    "windows": {
+      "nsis": { "installMode": "currentUser" }
+    }
+  }
+}

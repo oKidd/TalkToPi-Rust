@@ -1,0 +1,7 @@
+/* Barra superior oscura integrada con el tema de TalkToPi. */
+.window-bar{height:34px;flex:none;position:relative;z-index:10;display:flex;align-items:center;padding:0 8px;background:#14151b;border-bottom:1px solid #272831;border-radius:14px 14px 0 0;-webkit-app-region:drag;user-select:none}
+.traffic-lights{display:flex;gap:7px;-webkit-app-region:no-drag}
+.traffic{width:12px;height:12px;padding:0;border:0;border-radius:50%;cursor:pointer;display:block}
+.traffic.close{background:#ff5f57}.traffic.minimize{background:#febc2e}.traffic.maximize{background:#28c840}
+.traffic:hover{filter:brightness(.92)}.traffic:focus-visible{outline:2px solid #4c5670;outline-offset:2px}
+.window-title{position:absolute;left:50%;transform:translateX(-50%);font-size:11px;font-weight:600;color:#8c93a0;letter-spacing:.2px;pointer-events:none}

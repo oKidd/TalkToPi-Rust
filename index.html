@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="es">
+  <head><meta charset="UTF-8"/><meta name="viewport" content="width=device-width, initial-scale=1.0"/><meta name="theme-color" content="#111318"/><title>TalkToPi</title>
+    <link rel="preload" href="./src/fonts/PaytoneOne-Regular.ttf" as="font" type="font/ttf" crossorigin/>
+    <link rel="preload" href="./src/fonts/DMSans-Medium.ttf" as="font" type="font/ttf" crossorigin/>
+    <style>
+      html,body,#root{margin:0;min-height:100%;background:#111318}
+      #boot-splash{position:fixed;inset:0;z-index:9999;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#7854a52b,transparent 48%),#111318;color:#f3f3f6;font:600 16px system-ui,sans-serif;transition:opacity .36s ease}
+      #boot-splash.fade{opacity:0;pointer-events:none}
+      .boot-window-bar{position:absolute;inset:0 0 auto;height:34px;display:flex;align-items:center;padding:0 12px;border-bottom:1px solid #272831;background:#14151b;user-select:none;-webkit-app-region:drag}
+      .boot-traffic-lights{display:flex;align-items:center;gap:7px;-webkit-app-region:no-drag}
+      .boot-traffic{width:12px;height:12px;padding:0;border:0;border-radius:50%;cursor:pointer}
+      .boot-traffic.close{background:#ff5f57}.boot-traffic.minimize{background:#febc2e}.boot-traffic.maximize{background:#28c840}
+      .boot-traffic:hover{filter:brightness(.92)}.boot-title{position:absolute;left:50%;transform:translateX(-50%);color:#8c93a0;font:600 11px 'DM Sans',system-ui,sans-serif;pointer-events:none}
+      #boot-splash .boot-content{display:grid;justify-items:center;gap:16px;min-width:230px}#boot-splash .boot-brand{display:flex;align-items:center;gap:11px;color:#f3f3f6;font:400 23px/1 'Paytone One','Space Grotesk',sans-serif;letter-spacing:0}
+      #boot-splash .boot-icon{width:39px;height:39px;flex:none;object-fit:contain;opacity:.96;filter:drop-shadow(0 5px 12px #bd93f733)}
+      #boot-splash .boot-message{color:#9892a4;font:500 10px/1.4 'DM Sans',sans-serif;letter-spacing:.2px}#boot-splash .boot-progress{width:170px;height:3px;overflow:hidden;border-radius:4px;background:#27232f}#boot-splash .boot-progress i{display:block;width:38%;height:100%;border-radius:inherit;background:linear-gradient(90deg,#76589b,#c5a5f4);animation:boot-progress 1.2s ease-in-out infinite alternate}
+      @keyframes boot-pulse{to{opacity:.35}}@keyframes boot-progress{from{transform:translateX(-15%)}to{transform:translateX(180%)}}
+      @media(prefers-reduced-motion:reduce){#boot-splash{transition:none}#boot-splash .boot-progress i{animation:none}}
+    </style>
+  </head>
+  <body><div id="boot-splash" aria-label="TalkToPi está iniciando"><div class="boot-window-bar" data-tauri-drag-region><div class="boot-traffic-lights"><button class="boot-traffic close" type="button" data-window-action="close" aria-label="Cerrar ventana" title="Cerrar"></button><button class="boot-traffic minimize" type="button" data-window-action="minimize" aria-label="Minimizar ventana" title="Minimizar"></button><button class="boot-traffic maximize" type="button" data-window-action="maximize" aria-label="Maximizar ventana" title="Maximizar o restaurar"></button></div><span class="boot-title">TalkToPi</span></div><div class="boot-content"><div class="boot-brand"><img class="boot-icon" src="./src/assets/isotipo-pi-chat-white.svg" alt="" aria-hidden="true"/><span>TalkToPi</span></div><span class="boot-message">Preparando tu espacio…</span><span class="boot-progress"><i></i></span></div></div><div id="root"></div><script type="module" src="/src/boot.ts"></script><script type="module" src="/src/main.tsx"></script></body>
+</html>
