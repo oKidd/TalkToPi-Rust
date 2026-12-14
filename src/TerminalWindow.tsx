@@ -21,7 +21,8 @@ export default function TerminalWindow({title,subtitle,running,statusLabel,logs,
     element.scrollTo({top:element.scrollHeight,behavior:'smooth'});
     setShowScrollToBottom(false);
   }
-  const visibleLogs=logs.slice(-1500);
+  // Agent tools can emit thousands of partial updates; keep DOM work bounded.
+  const visibleLogs=logs.slice(-300);
   return <>
     <main className="app-shell project-terminal-app">
       <WindowBar title={title}/>

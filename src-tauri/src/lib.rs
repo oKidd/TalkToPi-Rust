@@ -17,6 +17,7 @@ use tauri_plugin_opener::OpenerExt;
 
 static ALLOW_MAIN_CLOSE: AtomicBool = AtomicBool::new(false);
 static CLOSE_PROMPT_OPEN: AtomicBool = AtomicBool::new(false);
+static CALL_DOCK_CREATING: AtomicBool = AtomicBool::new(false);
 static MODEL_CONTEXT_WINDOWS: OnceLock<Mutex<HashMap<String, u64>>> = OnceLock::new();
 
 struct AppState {
@@ -37,6 +38,8 @@ struct AppState {
     active_agents: Mutex<HashSet<String>>,
     agent_activities: Mutex<HashMap<String, (bool, String)>>,
     pi_processes: Mutex<HashMap<String, (String, String, u32)>>,
+    pi_login_processes: Mutex<HashSet<u32>>,
+    pi_login: Mutex<Option<(u32, String, String)>>, // PID, provider, authorization URL
 }
 
 fn resource_path(app: &AppHandle, relative: &str) -> Option<PathBuf> {
@@ -691,12 +694,14 @@ fn emit_agent_activity(app: &AppHandle, chat_id: &str, busy: bool, writing: bool
     let _=app.emit("talk:agent-activity",json!({"chatId":chat_id,"agentId":chat_id,"busy":busy,"writing":writing,"connected":connected,"activity":activity}));
 }
 fn record_agent_log(app: &AppHandle, state: &AppState, chat_id: &str, stream: &str, text: String) {
+    let text = if text.len() > 12_000 { format!("…{}", String::from_utf8_lossy(&text.as_bytes()[text.len()-12_000..])) } else { text };
     let entry = json!({"id":uuid(),"time":now_ms(),"stream":stream,"text":text});
     if let Ok(mut logs) = state.agent_logs.lock() {
         let entries = logs.entry(chat_id.to_owned()).or_default();
         entries.push(entry.clone());
-        if entries.len() > 500 {
-            entries.drain(..entries.len() - 500);
+        let mut size: usize = entries.iter().map(|item| item["text"].as_str().map_or(0, str::len)).sum();
+        while (entries.len() > 500 || size > 500_000) && entries.len() > 1 {
+            size -= entries.remove(0)["text"].as_str().map_or(0, str::len);
         }
     }
     let busy = state
@@ -759,7 +764,8 @@ fn track_tool_usage(app: &AppHandle, name: &str) {
         if usage.len() > 10000 {
             usage.drain(..usage.len() - 10000);
         }
-        let _ = save(app, &state);
+        // Prompt completion persists the counters; avoid serializing entire
+        // chat histories while Pi is executing tools.
     };
 }
 fn append_project_log(
@@ -1126,6 +1132,31 @@ fn discovery_dispatch(app: &AppHandle, action: &str, data: &Value) -> Result<Val
 fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(data_path(app)?.with_file_name("settings.json"))
 }
+// Drain oversized Pi JSONL events instead of buffering an unbounded line in memory.
+fn pi_tool_text(value: &Value) -> &str {
+    value["content"].as_array()
+        .and_then(|parts| parts.iter().find(|part| part["type"] == "text"))
+        .and_then(|part| part["text"].as_str())
+        .unwrap_or("")
+}
+
+fn read_pi_json_line(reader: &mut impl std::io::BufRead, limit: usize) -> std::io::Result<Option<Vec<u8>>> {
+    let mut line = Vec::new();
+    let mut too_large = false;
+    loop {
+        let chunk = reader.fill_buf()?;
+        if chunk.is_empty() { return Ok(if line.is_empty() { None } else { Some(line) }); }
+        let end = chunk.iter().position(|byte| *byte == b'\n').map(|index| index + 1);
+        let consumed = end.unwrap_or(chunk.len());
+        if !too_large {
+            if line.len() + consumed <= limit { line.extend_from_slice(&chunk[..consumed]); }
+            else { line.clear(); too_large = true; }
+        }
+        reader.consume(consumed);
+        if end.is_some() { return Ok(Some(line)); }
+    }
+}
+
 fn run_pi(
     app: &AppHandle,
     project: &str,
@@ -1140,10 +1171,14 @@ fn run_pi(
     agent_id: &str,
     stream_id: &str,
 ) -> Result<String, String> {
-    use std::io::BufRead;
-    if project.is_empty() || !std::path::Path::new(project).is_dir() {
-        return Err("Selecciona una carpeta de proyecto existente para este chat".into());
+    // Chats without a project run in an isolated application-owned directory.
+    let default_dir = app.path().app_data_dir().map_err(|e| e.to_string())?.join("agent-workspace").join(agent_id);
+    if project.is_empty() {
+        fs::create_dir_all(&default_dir).map_err(|e| e.to_string())?;
+    } else if !std::path::Path::new(project).is_dir() {
+        return Err("La carpeta del proyecto ya no existe".into());
     }
+    let working_dir = if project.is_empty() { default_dir.as_path() } else { std::path::Path::new(project) };
     let cli = pi_cli_path(app);
     if !cli.is_file() {
         return Err(format!("No se encontró el CLI de Pi: {}", cli.display()));
@@ -1160,7 +1195,11 @@ fn run_pi(
         .ok_or("No se pudo ubicar la carpeta de datos")?
         .join("sessions");
     fs::create_dir_all(&sessions).map_err(|e| e.to_string())?;
-    let system = format!("En TalkToPi te llamas {name}. {role} Trabajas en el proyecto {project}.");
+    let system = if project.is_empty() {
+        format!("En TalkToPi te llamas {name}. {role} No tienes un proyecto asignado; conversa normalmente sin asumir que hay uno.")
+    } else {
+        format!("En TalkToPi te llamas {name}. {role} Trabajas en el proyecto {project}.")
+    };
     let image_dir = data_path(app)?
         .parent()
         .ok_or("No se pudo ubicar la carpeta de datos")?
@@ -1221,11 +1260,12 @@ fn run_pi(
         .join("approvals");
     fs::create_dir_all(&approval_dir).map_err(|e| e.to_string())?;
     let spawn = command
-        .current_dir(project)
+        .current_dir(working_dir)
         .env("TALKTOPI_APP_SETTINGS_FILE", settings_path(app)?)
         .env("TALKTOPI_APPROVAL_DIR", &approval_dir)
         .env("TALKTOPI_AGENT_NAME", name)
         .env("TALKTOPI_CHAT_ID", stream_chat_id)
+        .env("TALKTOPI_STREAM_ID", stream_id)
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::piped())
         .spawn();
@@ -1246,6 +1286,27 @@ fn run_pi(
         Ok(())
     });
     let pid = child.id();
+    // A lost provider/network/tool response must not leave an agent marked busy forever.
+    let process_active = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true));
+    let watchdog_active = process_active.clone();
+    let last_output = std::sync::Arc::new(std::sync::Mutex::new(std::time::Instant::now()));
+    let watchdog_output = last_output.clone();
+    let watchdog_app = app.clone();
+    let watchdog_agent = agent_id.to_owned();
+    let watchdog = std::thread::spawn(move || {
+        while watchdog_active.load(std::sync::atomic::Ordering::Relaxed) {
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            let idle = watchdog_output.lock().map(|time| time.elapsed()).unwrap_or_default();
+            if idle >= std::time::Duration::from_secs(15 * 60) {
+                record_agent_log(&watchdog_app, &watchdog_app.state::<AppState>(), &watchdog_agent, "error", "Pi no emitió actividad durante 15 minutos; se detuvo para evitar dejar al agente bloqueado.".into());
+                #[cfg(windows)]
+                let _ = std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                #[cfg(not(windows))]
+                let _ = std::process::Command::new("kill").args(["-TERM", &pid.to_string()]).status();
+                break;
+            }
+        }
+    });
     if let Ok(mut processes) = app.state::<AppState>().pi_processes.lock() {
         processes.insert(
             stream_id.to_owned(),
@@ -1256,6 +1317,7 @@ fn run_pi(
     let approval_flag = approval_running.clone();
     let approval_app = app.clone();
     let approval_dir = approval_dir.clone();
+    let approval_stream_id = stream_id.to_owned();
     let approval_monitor = std::thread::spawn(move || {
         let mut seen = HashSet::new();
         while approval_flag.load(std::sync::atomic::Ordering::Relaxed) {
@@ -1272,13 +1334,24 @@ fn run_pi(
                     else {
                         continue;
                     };
-                    if !seen.insert(id) {
+                    if seen.contains(&id) || approval_dir.join(format!("{id}.response")).exists() {
                         continue;
                     }
                     if let Ok(request) = fs::read(&path).and_then(|bytes| {
                         serde_json::from_slice::<Value>(&bytes).map_err(std::io::Error::other)
                     }) {
-                        let _ = approval_app.emit("talk:tool-approval", request);
+                        seen.insert(id.clone());
+                        if request["streamId"].as_str() == Some(approval_stream_id.as_str()) {
+                            let allowed = settings_path(&approval_app).ok()
+                                .and_then(|path| fs::read(path).ok())
+                                .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
+                                .is_some_and(|settings| settings["allowSensitiveActionsAlways"] == true);
+                            if allowed {
+                                let _ = fs::write(approval_dir.join(format!("{id}.response")), b"{\"confirmed\":true}");
+                            } else {
+                                let _ = approval_app.emit("talk:tool-approval", request);
+                            }
+                        }
                     }
                 }
             }
@@ -1288,25 +1361,45 @@ fn run_pi(
     emit_agent_activity(app, agent_id, true, false, "Pensando");
     let stderr = child.stderr.take();
     let stderr_thread = std::thread::spawn(move || {
-        let mut text = String::new();
+        use std::io::Read;
+        let mut text = Vec::new();
         if let Some(mut stream) = stderr {
-            let _ = std::io::Read::read_to_string(&mut stream, &mut text);
+            let mut buffer = [0u8; 4096];
+            while let Ok(count) = stream.read(&mut buffer) {
+                if count == 0 { break; }
+                text.extend_from_slice(&buffer[..count]);
+                if text.len() > 16_384 { text.drain(..text.len()-16_384); }
+            }
         }
-        text
+        String::from_utf8_lossy(&text).into_owned()
     });
     let mut answer = String::new();
     let mut final_answer = None;
     let mut pending_delta = String::new();
     let mut last_stream_emit = std::time::Instant::now();
+    let mut stdout_error = None;
+    let mut oversized_events = 0;
+    let mut tool_output_offsets = HashMap::<String, usize>::new();
+    let mut last_tool_log = std::time::Instant::now() - std::time::Duration::from_secs(1);
     if let Some(stdout) = child.stdout.take() {
-        for line in std::io::BufReader::new(stdout)
-            .lines()
-            .map_while(Result::ok)
-        {
-            let Ok(event) = serde_json::from_str::<Value>(&line) else {
+        let mut reader = std::io::BufReader::new(stdout);
+        loop {
+            let line = match read_pi_json_line(&mut reader, 8_000_000) {
+                Ok(Some(line)) => line,
+                Ok(None) => break,
+                Err(error) => { stdout_error = Some(error.to_string()); break; }
+            };
+            if line.is_empty() {
+                oversized_events += 1;
+                if oversized_events == 1 { record_agent_log(app, &app.state::<AppState>(), agent_id, "error", "Pi envió un evento demasiado grande; se descartó para proteger la interfaz.".into()); }
+                continue;
+            }
+            if let Ok(mut last) = last_output.lock() { *last = std::time::Instant::now(); }
+            let Ok(event) = serde_json::from_slice::<Value>(&line) else {
                 continue;
             };
             if event["type"] == "tool_execution_start" {
+                if let Some(id) = event["toolCallId"].as_str() { tool_output_offsets.insert(id.to_owned(), 0); }
                 let tool = event["toolName"].as_str().unwrap_or("");
                 let args = &event["args"];
                 let file = args["path"]
@@ -1349,16 +1442,32 @@ fn run_pi(
                 };
                 emit_agent_activity(app, agent_id, true, false, &activity);
                 record_agent_log(app, &app.state::<AppState>(), agent_id, "tool", activity);
+                if tool == "bash" {
+                    if let Some(command) = args["command"].as_str() {
+                        record_agent_log(app, &app.state::<AppState>(), agent_id, "output", format!("$ {}", command.chars().take(4000).collect::<String>()));
+                    }
+                }
                 track_tool_usage(app, tool);
+            } else if event["type"] == "tool_execution_update" && last_tool_log.elapsed() >= std::time::Duration::from_millis(150) {
+                last_tool_log = std::time::Instant::now();
+                let content = pi_tool_text(&event["partialResult"]);
+                let offset = tool_output_offsets.entry(event["toolCallId"].as_str().unwrap_or("").to_owned()).or_default();
+                let start = if content.is_char_boundary(*offset) && *offset <= content.len() { *offset } else { 0 };
+                let added = &content[start..];
+                *offset = content.len();
+                if !added.is_empty() {
+                    let preview: String = added.chars().take(4000).collect();
+                    record_agent_log(app, &app.state::<AppState>(), agent_id, "output", preview);
+                }
             } else if event["type"] == "tool_execution_end" {
+                let content = pi_tool_text(&event["result"]);
+                let offset = event["toolCallId"].as_str().and_then(|id| tool_output_offsets.remove(id)).unwrap_or(0);
+                let start = if content.is_char_boundary(offset) && offset <= content.len() { offset } else { 0 };
+                if !content[start..].is_empty() {
+                    record_agent_log(app, &app.state::<AppState>(), agent_id, if event["isError"] == true { "error" } else { "output" }, content[start..].chars().take(4000).collect());
+                }
                 emit_agent_activity(app, agent_id, true, false, "Pensando");
-                record_agent_log(
-                    app,
-                    &app.state::<AppState>(),
-                    agent_id,
-                    "tool",
-                    "Herramienta finalizada".into(),
-                );
+                record_agent_log(app, &app.state::<AppState>(), agent_id, "tool", if event["isError"] == true { "Herramienta finalizada con error" } else { "Herramienta finalizada" }.into());
             } else if event["type"] == "compaction_start" {
                 set_chat_compacting(app, stream_chat_id, true);
             } else if event["type"] == "compaction_end" {
@@ -1405,7 +1514,7 @@ fn run_pi(
                     answer.push_str(delta);
                     pending_delta.push_str(delta);
                     if last_stream_emit.elapsed() >= std::time::Duration::from_millis(50) {
-                        let _=app.emit("talk:assistant-stream",json!({"chatId":stream_chat_id,"streamId":stream_id,"agentId":agent_id,"name":name,"text":answer,"delta":pending_delta,"time":now_ms()}));
+                        let _=app.emit("talk:assistant-stream",json!({"chatId":stream_chat_id,"streamId":stream_id,"agentId":agent_id,"name":name,"delta":pending_delta,"time":now_ms()}));
                         pending_delta.clear();
                         last_stream_emit = std::time::Instant::now();
                     }
@@ -1414,9 +1523,12 @@ fn run_pi(
         }
     }
     if !pending_delta.is_empty() {
-        let _=app.emit("talk:assistant-stream",json!({"chatId":stream_chat_id,"streamId":stream_id,"agentId":agent_id,"name":name,"text":answer,"delta":pending_delta,"time":now_ms()}));
+        let _=app.emit("talk:assistant-stream",json!({"chatId":stream_chat_id,"streamId":stream_id,"agentId":agent_id,"name":name,"delta":pending_delta,"time":now_ms()}));
     }
+    if stdout_error.is_some() { let _ = child.kill(); }
     let status = child.wait();
+    process_active.store(false, std::sync::atomic::Ordering::Relaxed);
+    let _ = watchdog.join();
     let prompt_result = prompt_writer.join().map_err(|_| "No se pudo enviar el mensaje a Pi".to_owned());
     // Pi reads @image paths after spawning; keep them until it exits.
     for path in image_paths {
@@ -1428,11 +1540,12 @@ fn run_pi(
         processes.remove(stream_id);
     }
     let stderr = stderr_thread.join().unwrap_or_default();
-    let status = status.map_err(|e| format!("No se pudo esperar a Pi: {e}"))?;
     let _ = app.emit(
         "talk:assistant-stream",
         json!({"chatId":stream_chat_id,"streamId":stream_id,"done":true}),
     );
+    let status = status.map_err(|e| format!("No se pudo esperar a Pi: {e}"))?;
+    if let Some(error) = stdout_error { return Err(format!("Se interrumpió la salida de Pi: {error}")); }
     emit_agent_activity(app, agent_id, true, false, "Pensando");
     if !status.success() {
         return Err(if stderr.trim().is_empty() {
@@ -2923,6 +3036,15 @@ fn download_app_update(app: &AppHandle) -> Result<Value, String> {
         .map_err(|e| format!("Instalador descargado pero no se pudo iniciar: {e}"))?;
     Ok(value)
 }
+// Pi prints the OAuth link to stdout; do not expose the URL (which contains
+// one-time state/challenge values) in the dock payload or logs.
+fn pi_login_authorize_url(output: &str) -> Option<String> {
+    let start = output.find("https://")?;
+    let end = output[start..].find(|c: char| c.is_whitespace() || c == '\x1b')?;
+    let candidate = &output[start..start + end];
+    let parsed = url::Url::parse(candidate).ok()?;
+    (parsed.scheme() == "https").then(|| candidate.to_owned())
+}
 fn call_dock_payload(state: &Value, app_state: &AppState) -> Value {
     let call = app_state
         .call_state
@@ -2955,7 +3077,8 @@ fn call_dock_payload(state: &Value, app_state: &AppState) -> Value {
     };
     let agents=ids.iter().filter_map(Value::as_str).filter_map(|id|state["chats"].as_array()?.iter().find(|chat|chat["id"]==id).map(|chat|{let photos=&dock["profile"]["agentPhotos"];json!({"id":id,"name":chat["name"],"color":chat["color"],"photo":photos[id].as_str().unwrap_or(""),"busy":chat["busy"].as_bool().unwrap_or(false),"activity":chat["activity"]})})).collect::<Vec<_>>();
     let profile = &dock["profile"];
-    json!({"connected":call["connected"].as_bool().unwrap_or(false)||preview,"agents":agents,"muted":call["muted"].as_bool().unwrap_or(false),"level":call["level"].as_f64().unwrap_or(0.0),"focusedId":call["focusedId"],"speechChatId":call["speechChatId"],"conversationId":conversation,"callTitle":group.and_then(|item|item["name"].as_str()).or_else(||state["chats"].as_array().and_then(|items|items.iter().find(|item|item["id"]==conversation)).and_then(|item|item["name"].as_str())).unwrap_or("TalkToPi"),"preview":preview,"startedAt":call["startedAt"],"selfDeafened":profile["selfDeafened"].as_bool().unwrap_or(false),"self":{"name":profile["selfName"],"color":profile["selfColor"],"photo":profile["selfPhoto"]}})
+    let login = app_state.pi_login.lock().ok().and_then(|login| login.clone());
+    json!({"login":login.as_ref().map(|(_, provider, url)| json!({"provider":provider,"urlReady":!url.is_empty()})),"connected":call["connected"].as_bool().unwrap_or(false)||preview,"agents":agents,"muted":call["muted"].as_bool().unwrap_or(false),"level":call["level"].as_f64().unwrap_or(0.0),"focusedId":call["focusedId"],"speechChatId":call["speechChatId"],"conversationId":conversation,"callTitle":group.and_then(|item|item["name"].as_str()).or_else(||state["chats"].as_array().and_then(|items|items.iter().find(|item|item["id"]==conversation)).and_then(|item|item["name"].as_str())).unwrap_or("TalkToPi"),"preview":preview,"startedAt":call["startedAt"],"selfDeafened":profile["selfDeafened"].as_bool().unwrap_or(false),"self":{"name":profile["selfName"],"color":profile["selfColor"],"photo":profile["selfPhoto"]}})
 }
 fn sync_call_dock(app: &AppHandle) {
     let state = app.state::<AppState>();
@@ -2974,35 +3097,45 @@ fn sync_call_dock(app: &AppHandle) {
         .lock()
         .map(|call| call["connected"].as_bool().unwrap_or(false))
         .unwrap_or(false);
-    let active = (connected || dock["preview"].as_bool().unwrap_or(false))
-        && !dock["hidden"].as_bool().unwrap_or(false);
+    let login_active = state.pi_login.lock().map(|login| login.is_some()).unwrap_or(false);
+    let active = login_active || ((connected || dock["preview"].as_bool().unwrap_or(false))
+        && !dock["hidden"].as_bool().unwrap_or(false));
     if app.get_webview_window("main").is_none() {
         return;
     }
-    let dock_window = if let Some(window) = app.get_webview_window("call-dock") {
-        Some(window)
-    } else if active {
-        WebviewWindowBuilder::new(
-            app,
-            "call-dock",
-            WebviewUrl::App("index.html?call-dock=1".into()),
-        )
-        .title("TalkToPi · Llamada")
-        .inner_size(220.0, 72.0)
-        .min_inner_size(160.0, 64.0)
-        .decorations(false)
-        .transparent(true)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .focused(false)
-        .visible(false)
-        .build()
-        .ok()
-    } else {
-        None
-    };
-    let Some(window) = dock_window else {
+    let Some(window) = app.get_webview_window("call-dock") else {
+        if active && !CALL_DOCK_CREATING.swap(true, Ordering::SeqCst) {
+            // dispatch_inner runs in spawn_blocking. Building a webview there
+            // fails on Windows; create it on the UI thread instead.
+            let ui_app = app.clone();
+            if let Err(error) = app.run_on_main_thread(move || {
+                let result = WebviewWindowBuilder::new(
+                    &ui_app,
+                    "call-dock",
+                    WebviewUrl::App("index.html?call-dock=1".into()),
+                )
+                .title("TalkToPi · Llamada")
+                .inner_size(220.0, 72.0)
+                .min_inner_size(160.0, 64.0)
+                .decorations(false)
+                .shadow(false)
+                .transparent(true)
+                .always_on_top(true)
+                .skip_taskbar(true)
+                .resizable(false)
+                .focused(false)
+                .visible(false)
+                .build();
+                CALL_DOCK_CREATING.store(false, Ordering::SeqCst);
+                match result {
+                    Ok(_) => sync_call_dock(&ui_app),
+                    Err(error) => eprintln!("No se pudo crear el dock de TalkToPi: {error}"),
+                }
+            }) {
+                CALL_DOCK_CREATING.store(false, Ordering::SeqCst);
+                eprintln!("No se pudo programar el dock de TalkToPi: {error}");
+            }
+        }
         return;
     };
     if !active {
@@ -3010,7 +3143,7 @@ fn sync_call_dock(app: &AppHandle) {
         return;
     }
     let scale = dock["scale"].as_f64().unwrap_or(1.0).clamp(0.75, 1.25);
-    let width = 220.0 * scale;
+    let width = if login_active { 365.0 } else { 220.0 * scale };
     let height = 72.0 * scale;
     let _ = window.set_size(tauri::LogicalSize::new(width, height));
     position_call_dock(&window, &dock, width, height);
@@ -3487,6 +3620,26 @@ fn dispatch_inner(
             let data = app_state.data.lock().map_err(|_| "Estado no disponible")?;
             Ok(call_dock_payload(&data, &app_state))
         }
+        "callDockLoginOpen" => {
+            if window.label() != "call-dock" { return Err("Ventana no autorizada".into()); }
+            drop(state);
+            let url = app_state.pi_login.lock().map_err(|_| "Login no disponible")?
+                .as_ref().map(|(_, _, url)| url.clone()).filter(|url| !url.is_empty())
+                .ok_or("Pi aún no ha proporcionado una URL")?;
+            app.opener().open_url(&url, None::<&str>).map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
+        "callDockLoginCancel" => {
+            if window.label() != "call-dock" { return Err("Ventana no autorizada".into()); }
+            drop(state);
+            let pid = app_state.pi_login.lock().map_err(|_| "Login no disponible")?
+                .as_ref().map(|(pid, _, _)| *pid).ok_or("No hay un login activo")?;
+            #[cfg(windows)]
+            std::process::Command::new("taskkill").args(["/PID", &pid.to_string(), "/T", "/F"])
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null())
+                .status().map_err(|e| e.to_string())?;
+            Ok(json!(true))
+        }
         "callDockMute" => {
             if window.label() != "call-dock" {
                 return Err("Ventana no autorizada".into());
@@ -3642,7 +3795,7 @@ fn dispatch_inner(
             }
             let inside = data["inside"].as_bool().unwrap_or(false);
             drop(state);
-            if inside {
+            if inside && app_state.pi_login.lock().map(|login| login.is_none()).unwrap_or(false) {
                 let dock = app_state
                     .call_dock
                     .lock()
@@ -3729,13 +3882,14 @@ fn dispatch_inner(
             sync_call_dock(&app);
             Ok(result)
         }
-        "toggleMute" => {
+        "toggleMute" | "mute" => {
             let muted = {
                 let mut call = app_state
                     .call_state
                     .lock()
                     .map_err(|_| "Estado de llamada no disponible")?;
-                let next = !call["muted"].as_bool().unwrap_or(false);
+                let current = call["muted"].as_bool().unwrap_or(false);
+                let next = if action == "mute" { data["muted"].as_bool().unwrap_or(current) } else { !current };
                 call["muted"] = json!(next);
                 next
             };
@@ -3954,17 +4108,38 @@ fn dispatch_inner(
         "piLogin" => {
             #[cfg(target_os = "windows")]
             {
+                let provider = data["provider"].as_str().ok_or("Proveedor de Pi no válido")?;
+                if !["openai-codex", "openai", "anthropic", "github-copilot", "google", "openrouter", "mistral", "deepseek", "xai", "groq"].contains(&provider) {
+                    return Err("Proveedor de Pi no válido".into());
+                }
                 let cli = pi_cli_path(&app);
                 if !cli.is_file() {
                     return Err("No se encontró el CLI de Pi".into());
                 }
                 let node = node_path(&app);
-                let command = format!("\"{}\" \"{}\"", node.display(), cli.display());
-                let mut terminal = std::process::Command::new("cmd.exe");
-                terminal
-                    .arg("/K")
-                    .arg(command)
+                if !node.is_file() {
+                    return Err("No se encontró Node para ejecutar Pi".into());
+                }
+                // OAuth flows run without a console; API-key providers still need an
+                // interactive terminal because Pi prompts for secrets on stdin.
+                let oauth = ["openai-codex", "anthropic", "github-copilot", "google"].contains(&provider);
+                if oauth && app.state::<AppState>().pi_login.lock().map_err(|_| "Login no disponible")?.is_some() {
+                    return Err("Ya hay un inicio de sesión en curso".into());
+                }
+                let mut terminal = std::process::Command::new(node);
+                terminal.args([cli.as_os_str(), std::ffi::OsStr::new("auth"), std::ffi::OsStr::new("login"), std::ffi::OsStr::new(provider)])
                     .env("TALKTOPI_APP_SETTINGS_FILE", settings_path(&app)?);
+                if oauth {
+                    terminal.stdin(std::process::Stdio::piped())
+                        .stdout(std::process::Stdio::piped())
+                        .stderr(std::process::Stdio::piped());
+                    std::os::windows::process::CommandExt::creation_flags(&mut terminal, 0x08000000);
+                } else {
+                    terminal.stdin(std::process::Stdio::inherit())
+                        .stdout(std::process::Stdio::inherit())
+                        .stderr(std::process::Stdio::inherit());
+                    std::os::windows::process::CommandExt::creation_flags(&mut terminal, 0x00000010);
+                }
                 if let Some(project) = state["chats"]
                     .as_array()
                     .and_then(|items| items.iter().find(|chat| chat["id"] == state["selectedId"]))
@@ -3973,9 +4148,95 @@ fn dispatch_inner(
                 {
                     terminal.current_dir(project);
                 }
-                terminal
+                let mut child = terminal
                     .spawn()
                     .map_err(|e| format!("No se pudo abrir la terminal de Pi: {e}"))?;
+                let login_pid = child.id();
+                if let Ok(mut pids) = app.state::<AppState>().pi_login_processes.lock() {
+                    pids.insert(login_pid);
+                }
+                if oauth {
+                    if let Ok(mut login) = app.state::<AppState>().pi_login.lock() {
+                        *login = Some((login_pid, provider.to_owned(), String::new()));
+                    }
+                    sync_call_dock(&app);
+                }
+                let app_clone = app.clone();
+                let provider = provider.to_owned();
+                std::thread::spawn(move || {
+                    let _stdout_reader = child.stdout.take().map(|mut stdout| {
+                        let app = app_clone.clone();
+                        std::thread::spawn(move || {
+                            use std::io::Read;
+                            let mut chunk = [0u8; 4096];
+                            let mut output = String::new();
+                            while let Ok(count) = stdout.read(&mut chunk) {
+                                if count == 0 { break; }
+                                if output.len() < 64_000 {
+                                    output.push_str(&String::from_utf8_lossy(&chunk[..count]));
+                                    if let Some(url) = pi_login_authorize_url(&output) {
+                                        if let Ok(mut login) = app.state::<AppState>().pi_login.lock() {
+                                            if let Some((pid, _, current_url)) = login.as_mut() {
+                                                if *pid == login_pid && current_url.is_empty() {
+                                                    *current_url = url;
+                                                    drop(login);
+                                                    sync_call_dock(&app);
+                                                }
+                                            }
+                                        }
+                                        output.clear();
+                                    }
+                                }
+                            }
+                        })
+                    });
+                    let _stderr_reader = child.stderr.take().map(|mut stderr| std::thread::spawn(move || {
+                        use std::io::Read;
+                        let mut bytes = Vec::new();
+                        let mut chunk = [0u8; 4096];
+                        while let Ok(count) = stderr.read(&mut chunk) {
+                            if count == 0 { break; }
+                            bytes.extend_from_slice(&chunk[..count]);
+                            if bytes.len() > 16_384 { bytes.drain(..bytes.len() - 16_384); }
+                        }
+                        String::from_utf8_lossy(&bytes).trim().to_owned()
+                    }));
+                    let started = std::time::Instant::now();
+                    let mut timed_out = false;
+                    let result = if oauth {
+                        loop {
+                            match child.try_wait() {
+                                Ok(Some(status)) => break Ok(status),
+                                Err(error) => break Err(error),
+                                Ok(None) if started.elapsed() >= std::time::Duration::from_secs(15 * 60) => {
+                                    timed_out = true;
+                                    let _ = std::process::Command::new("taskkill")
+                                        .args(["/PID", &login_pid.to_string(), "/T", "/F"])
+                                        .stdout(std::process::Stdio::null())
+                                        .stderr(std::process::Stdio::null()).status();
+                                    break child.wait();
+                                }
+                                Ok(None) => std::thread::sleep(std::time::Duration::from_millis(250)),
+                            }
+                        }
+                    } else { child.wait() };
+                    // Browser helpers may inherit pipe handles. Never delay clearing the
+                    // dock waiting for readers after Node itself has exited.
+                    let success = !timed_out && result.as_ref().is_ok_and(std::process::ExitStatus::success);
+                    let error = if timed_out { "El inicio de sesión agotó el tiempo de espera".to_owned() }
+                        else { result.err().map(|reason| reason.to_string()).unwrap_or_default() };
+                    if let Ok(mut login) = app_clone.state::<AppState>().pi_login.lock() {
+                        if login.as_ref().is_some_and(|(pid, _, _)| *pid == login_pid) {
+                            *login = None;
+                            drop(login);
+                            sync_call_dock(&app_clone);
+                        }
+                    }
+                    if let Ok(mut pids) = app_clone.state::<AppState>().pi_login_processes.lock() {
+                        pids.remove(&login_pid);
+                    }
+                    let _ = app_clone.emit("talk:pi-login-finished", json!({"provider":provider,"success":success,"error":error}));
+                });
                 Ok(json!({"ok":true}))
             }
             #[cfg(not(target_os = "windows"))]
@@ -3986,6 +4247,18 @@ fn dispatch_inner(
                 )
             }
         }
+        "piLogout" => {
+            let provider = data["provider"].as_str().ok_or("Proveedor de Pi no válido")?;
+            if !["openai-codex", "openai", "anthropic", "github-copilot", "google", "openrouter", "mistral", "deepseek", "xai", "groq"].contains(&provider) {
+                return Err("Proveedor de Pi no válido".into());
+            }
+            drop(state);
+            let output = run_pi_cli(&app, &["auth", "logout", provider])?;
+            if !output.status.success() {
+                return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
+            }
+            Ok(json!(true))
+        }
         "codexPlanLimits" => {
             drop(state);
             Ok(codex_plan_limits(&app))
@@ -3995,7 +4268,7 @@ fn dispatch_inner(
             let providers = [
                 ("openai-codex", "OpenAI Codex"),
                 ("openai", "OpenAI API"),
-                ("anthropic", "Anthropic"),
+                ("anthropic", "Claude (Anthropic)"),
                 ("github-copilot", "GitHub Copilot"),
                 ("google", "Google Gemini"),
                 ("openrouter", "OpenRouter"),
@@ -4962,17 +5235,22 @@ fn dispatch_inner(
             }
             drop(state);
             let url = WebviewUrl::App(PathBuf::from(format!("index.html?{kind}={id}")));
-            tauri::WebviewWindowBuilder::new(&app, &label, url)
-                .title(if kind == "project-terminal" {
-                    "Terminal del proyecto"
-                } else {
-                    "Actividad de Pi"
-                })
-                .inner_size(900.0, 620.0)
-                .min_inner_size(760.0, 360.0)
-                .decorations(false)
-                .build()
-                .map_err(|e| e.to_string())?;
+            // Webviews must be created on the UI thread. dispatch_inner runs in spawn_blocking.
+            let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+            let ui_app = app.clone();
+            app.run_on_main_thread(move || {
+                let result = tauri::WebviewWindowBuilder::new(&ui_app, &label, url)
+                    .title(if kind == "project-terminal" { "Terminal del proyecto" } else { "Actividad de Pi" })
+                    .inner_size(900.0, 620.0)
+                    .min_inner_size(760.0, 360.0)
+                    .decorations(false)
+                    .build()
+                    .map(|_| ())
+                    .map_err(|e| e.to_string());
+                let _ = sender.send(result);
+            }).map_err(|e| e.to_string())?;
+            receiver.recv_timeout(std::time::Duration::from_secs(8))
+                .map_err(|_| "La ventana de terminal no respondió a tiempo; puedes volver a intentarlo".to_owned())??;
             Ok(json!(true))
         }
         "projectTerminalState" => {
@@ -5032,6 +5310,9 @@ fn dispatch_inner(
                 .as_array()
                 .and_then(|items| items.iter().find(|chat| chat["id"] == id))
                 .ok_or("Agente no encontrado")?;
+            let name = chat["name"].clone();
+            let project = chat["project"].clone();
+            drop(state);
             let logs = app_state
                 .agent_logs
                 .lock()
@@ -5045,7 +5326,7 @@ fn dispatch_inner(
                 .map_err(|_| "Terminal no disponible")?
                 .contains(id);
             Ok(
-                json!({"chatId":id,"name":chat["name"],"project":chat["project"],"command":"Actividad de Pi · herramientas, cambios y resultados","running":running,"logs":logs}),
+                json!({"chatId":id,"name":name,"project":project,"command":"Actividad de Pi · herramientas, cambios y resultados","running":running,"logs":logs}),
             )
         }
         "startProjectServer" => {
@@ -5696,6 +5977,9 @@ fn dispatch_inner(
                     })
                     .map(str::to_owned)
                     .unwrap_or_else(uuid);
+                if group["messages"].as_array().is_some_and(|messages| messages.iter().any(|message| message["id"] == prompt_id)) {
+                    return Ok(status_with_project_runtime(&state, &app_state));
+                }
                 let user = json!({"id":prompt_id,"chatId":chat_id,"who":"you","name":"Tú","agentId":null,"source":data["source"].as_str().unwrap_or("text"),"text":text,"time":now_ms(),"files":safe_files,"images":images});
                 state["groups"]
                     .as_array_mut()
@@ -5857,6 +6141,9 @@ fn dispatch_inner(
                 })
                 .map(str::to_owned)
                 .unwrap_or_else(uuid);
+            if state["chats"].as_array().and_then(|chats| chats.iter().find(|chat| chat["id"] == chat_id)).and_then(|chat| chat["messages"].as_array()).is_some_and(|messages| messages.iter().any(|message| message["id"] == user_id)) {
+                return Ok(status_with_project_runtime(&state, &app_state));
+            }
             let safe_files = files
                 .iter()
                 .map(|file| {
@@ -6053,26 +6340,64 @@ fn dispatch_inner(
     }
 }
 
-fn git_output(app: &AppHandle, root: &str, args: &[&str]) -> Result<String, String> {
-    let bundled = resource_path(app, "runtime/git/cmd/git.exe");
-    let exe = bundled.clone().unwrap_or_else(|| PathBuf::from("git"));
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(["-C", root]).args(args).current_dir(root);
-    if let Some(path) = bundled {
-        let git_dir = path.parent().unwrap().to_path_buf();
-        let root = git_dir.parent().unwrap().to_path_buf();
-        let bin = root.join("mingw64/bin");
-        let old = std::env::var_os("PATH").unwrap_or_default();
-        let mut paths = vec![git_dir, bin];
-        paths.extend(std::env::split_paths(&old));
-        if let Ok(joined) = std::env::join_paths(paths) {
-            cmd.env("PATH", joined);
+fn git_transport_output(mut command: std::process::Command) -> Result<std::process::Output, String> {
+    use std::io::Read;
+    command.env("GIT_TERMINAL_PROMPT", "0").env("GCM_INTERACTIVE", "never")
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped());
+    let mut child = command.spawn().map_err(|e| format!("No se pudo iniciar Git: {e}"))?;
+    let stdout = child.stdout.take().ok_or("Salida de Git no disponible")?;
+    let stderr = child.stderr.take().ok_or("Error de Git no disponible")?;
+    let out = std::thread::spawn(move || { let mut bytes = Vec::new(); let _ = std::io::BufReader::new(stdout).read_to_end(&mut bytes); bytes });
+    let err = std::thread::spawn(move || { let mut bytes = Vec::new(); let _ = std::io::BufReader::new(stderr).read_to_end(&mut bytes); bytes });
+    let started = std::time::Instant::now();
+    let status = loop {
+        if let Some(status) = child.try_wait().map_err(|e| e.to_string())? { break status; }
+        if started.elapsed() >= std::time::Duration::from_secs(45) {
+            #[cfg(windows)]
+            let _ = std::process::Command::new("taskkill")
+                .args(["/PID", &child.id().to_string(), "/T", "/F"])
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err("Git tardó demasiado en responder. Comprueba tu conexión o conecta tu cuenta de GitHub y vuelve a intentarlo.".into());
         }
-        cmd.env("GIT_EXEC_PATH", root.join("mingw64/libexec/git-core"));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    Ok(std::process::Output { status, stdout: out.join().unwrap_or_default(), stderr: err.join().unwrap_or_default() })
+}
+
+fn git_output(app: &AppHandle, root: &str, args: &[&str]) -> Result<String, String> {
+    let transport = matches!(args.first().copied(), Some("push" | "pull" | "fetch" | "ls-remote"));
+    let mut command = git_runtime_command(app, root, args);
+    if transport && resource_path(app, "runtime/git/cmd/git.exe").is_some() {
+        // Portable Git's system helper-selector may open a modal dialog and
+        // leave the push waiting forever. Use its Credential Manager directly.
+        command.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", "credential.helper")
+            .env("GIT_CONFIG_VALUE_0", "")
+            .env("GIT_CONFIG_KEY_1", "credential.helper")
+            .env("GIT_CONFIG_VALUE_1", "manager");
     }
-    let output = cmd
-        .output()
-        .map_err(|e| format!("No se pudo iniciar Git: {e}"))?;
+    let mut output = if transport { git_transport_output(command)? } else { command.output().map_err(|e| format!("No se pudo iniciar Git: {e}"))? };
+    // Some portable Git installations ship a credential-helper selector whose
+    // nested `git config` fails during HTTPS transport. Retry without that
+    // system config, using the bundled Credential Manager directly.
+    if !output.status.success()
+        && transport
+        && String::from_utf8_lossy(&output.stderr).contains("error occurred while reading the configuration files")
+    {
+        let mut retry = git_runtime_command(app, root, args);
+        retry.env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_COUNT", "2")
+            .env("GIT_CONFIG_KEY_0", "credential.helper")
+            .env("GIT_CONFIG_VALUE_0", "")
+            .env("GIT_CONFIG_KEY_1", "credential.helper")
+            .env("GIT_CONFIG_VALUE_1", "manager");
+        output = git_transport_output(retry)?;
+    }
     if !output.status.success() {
         let msg = String::from_utf8_lossy(&output.stderr).trim().to_string();
         if msg.contains("not a git repository") {
@@ -6117,7 +6442,7 @@ fn git_status(app: &AppHandle, root: &str) -> Result<Value, String> {
                     "status",
                     "--porcelain=v1",
                     "--branch",
-                    "--untracked-files=normal",
+                    "--untracked-files=all",
                     "-z",
                 ],
             )
@@ -6160,12 +6485,17 @@ fn git_status(app: &AppHandle, root: &str) -> Result<Value, String> {
     let entries: Vec<&str> = raw.split('\0').filter(|s| !s.is_empty()).collect();
     let header = entries.first().copied().unwrap_or("");
     let mut changes = Vec::new();
-    for entry in entries.iter().skip(1) {
+    let mut entry_index = 1;
+    while entry_index < entries.len() {
+        let entry = entries[entry_index];
+        entry_index += 1;
         if entry.len() < 3 {
             continue;
         }
         let code = &entry[..2];
         let file = entry[3..].to_string();
+        // In -z mode a rename/copy has an extra NUL-delimited old path.
+        if code.contains('R') || code.contains('C') { entry_index += 1; }
         let kind = if code.contains('?') {
             "untracked"
         } else if code.contains('A') {
@@ -6247,7 +6577,8 @@ fn git_pending_count_from_status(raw: &str) -> (usize, u64) {
     (changes, ahead)
 }
 
-fn git_history(app: &AppHandle, root: &str) -> Result<Value, String> {
+fn git_history(app: &AppHandle, root: &str, offset: u64) -> Result<Value, String> {
+    let skip = format!("--skip={}", offset.min(1_000_000));
     let output = git_output(
         app,
         root,
@@ -6255,6 +6586,7 @@ fn git_history(app: &AppHandle, root: &str) -> Result<Value, String> {
             "log",
             "--all",
             "--date-order",
+            &skip,
             "-40",
             "--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%D",
         ],
@@ -6282,14 +6614,20 @@ fn git_runtime_command(app: &AppHandle, root: &str, args: &[&str]) -> std::proce
     if let Some(path) = bundled {
         let git_dir = path.parent().unwrap().to_path_buf();
         let install = git_dir.parent().unwrap().to_path_buf();
-        let bin = install.join("mingw64/bin");
+        // Current portable Git builds put remote helpers under ucrt64, not mingw64.
+        let platform = if install.join("ucrt64/libexec/git-core/git-remote-https.exe").is_file() {
+            "ucrt64"
+        } else {
+            "mingw64"
+        };
+        let bin = install.join(platform).join("bin");
         let old = std::env::var_os("PATH").unwrap_or_default();
         let mut paths = vec![git_dir, bin];
         paths.extend(std::env::split_paths(&old));
         if let Ok(joined) = std::env::join_paths(paths) {
             cmd.env("PATH", joined);
         }
-        cmd.env("GIT_EXEC_PATH", install.join("mingw64/libexec/git-core"));
+        cmd.env("GIT_EXEC_PATH", install.join(platform).join("libexec/git-core"));
     }
     cmd
 }
@@ -6570,13 +6908,17 @@ fn git_generate_commit_message(app: &AppHandle, state: &Value, id: &str) -> Resu
     if ["off", "minimal", "low", "medium", "high", "xhigh", "max"].contains(&thinking) {
         command.args(["--thinking", thinking]);
     }
+    // Windows limits the total command line to ~32 KiB; send the diff over stdin.
     command
-        .arg(&prompt)
         .current_dir(&root)
+        .stdin(std::process::Stdio::piped())
         .env("TALKTOPI_APP_SETTINGS_FILE", settings_path(app)?);
-    let output = command
-        .output()
-        .map_err(|e| format!("No se pudo iniciar Pi: {e}"))?;
+    let mut child = command.spawn().map_err(|e| format!("No se pudo iniciar Pi: {e}"))?;
+    use std::io::Write;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(prompt.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    let output = child.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {
         return Err(String::from_utf8_lossy(&output.stderr).trim().to_owned());
     }
@@ -6618,7 +6960,7 @@ fn git_dispatch(
         return git_status(app, &root);
     }
     if action == "gitHistory" {
-        return git_history(app, &root);
+        return git_history(app, &root, data["offset"].as_u64().unwrap_or(0));
     }
     if action == "gitPendingCount" {
         let raw = git_output(
@@ -7131,6 +7473,12 @@ pub fn run() {
                 let dictation=state.dictation.lock().ok().and_then(|mut worker|worker.take());
                 let servers=state.project_servers.lock().map(|servers|servers.values().cloned().collect::<Vec<_>>()).unwrap_or_default();
                 let pids=state.pi_processes.lock().map(|processes|processes.values().map(|(_,_,pid)|*pid).collect::<Vec<_>>()).unwrap_or_default();
+                let login_pids=state.pi_login_processes.lock().map(|pids|pids.iter().copied().collect::<Vec<_>>()).unwrap_or_default();
+                // The app may exit before the cleanup thread runs: close login consoles synchronously.
+                #[cfg(target_os="windows")]
+                for pid in login_pids {
+                    let _=std::process::Command::new("taskkill").args(["/PID",&pid.to_string(),"/T","/F"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status();
+                }
                 let app=window.app_handle().clone();
                 let _=std::thread::Builder::new().name("talktopi-shutdown-cleanup".into()).spawn(move||{
                     if let Some(mut child)=dictation{let _=child.kill();let _=child.wait();}
@@ -7189,7 +7537,7 @@ pub fn run() {
             } else if migrate_voice_engine || project_command_files_changed {
                 save(app.handle(), &loaded).map_err(std::io::Error::other)?;
             }
-            app.manage(AppState { data:Mutex::new(loaded), dictation:Mutex::new(None), call_state:Mutex::new(json!({"connected":false,"dialing":false,"muted":false,"workerReady":false,"participantIds":[],"deafenedIds":[],"focusedId":"","activeGroupId":"","dialingTargetId":"","speechChatId":"","speechId":null,"activity":"Listo","level":0,"error":""})), call_dock:Mutex::new(json!({"corner":"top-right","margin":16,"scale":1.0,"preview":false,"hidden":false,"previewChatId":"","profile":{"selfName":"Tú","selfColor":"#7254c8","selfPhoto":"","selfDeafened":false,"agentPhotos":{}}})), speech_queue:Mutex::new(Vec::new()), theme_watcher:Mutex::new(None), project_servers:Mutex::new(HashMap::new()), project_logs:Mutex::new(HashMap::new()), project_phases:Mutex::new(HashMap::new()), project_commands:Mutex::new(HashMap::new()), project_stopping:Mutex::new(HashSet::new()), project_error_counts:Mutex::new(HashMap::new()), project_websites:Mutex::new(HashSet::new()), agent_logs:Mutex::new(HashMap::new()), active_agents:Mutex::new(HashSet::new()), agent_activities:Mutex::new(HashMap::new()), pi_processes:Mutex::new(HashMap::new()) });
+            app.manage(AppState { data:Mutex::new(loaded), dictation:Mutex::new(None), call_state:Mutex::new(json!({"connected":false,"dialing":false,"muted":false,"workerReady":false,"participantIds":[],"deafenedIds":[],"focusedId":"","activeGroupId":"","dialingTargetId":"","speechChatId":"","speechId":null,"activity":"Listo","level":0,"error":""})), call_dock:Mutex::new(json!({"corner":"top-right","margin":16,"scale":1.0,"preview":false,"hidden":false,"previewChatId":"","profile":{"selfName":"Tú","selfColor":"#7254c8","selfPhoto":"","selfDeafened":false,"agentPhotos":{}}})), speech_queue:Mutex::new(Vec::new()), theme_watcher:Mutex::new(None), project_servers:Mutex::new(HashMap::new()), project_logs:Mutex::new(HashMap::new()), project_phases:Mutex::new(HashMap::new()), project_commands:Mutex::new(HashMap::new()), project_stopping:Mutex::new(HashSet::new()), project_error_counts:Mutex::new(HashMap::new()), project_websites:Mutex::new(HashSet::new()), agent_logs:Mutex::new(HashMap::new()), active_agents:Mutex::new(HashSet::new()), agent_activities:Mutex::new(HashMap::new()), pi_processes:Mutex::new(HashMap::new()), pi_login_processes:Mutex::new(HashSet::new()), pi_login:Mutex::new(None) });
             if let Err(error)=start_theme_watcher(app.handle().clone()){eprintln!("No se pudo vigilar los temas CSS: {error}");}
             Ok(())
         })
@@ -7213,6 +7561,20 @@ pub fn run() {
 mod tests {
     use super::*;
     use std::time::{Duration, SystemTime};
+
+    #[test]
+    fn login_url_waits_for_complete_link() {
+        assert_eq!(pi_login_authorize_url("Open this URL:\n  https://auth.openai.com/authorize?state=abc"), None);
+        assert_eq!(pi_login_authorize_url("Open this URL:\n  https://auth.openai.com/authorize?state=abc\n").as_deref(), Some("https://auth.openai.com/authorize?state=abc"));
+    }
+
+    #[test]
+    fn pi_jsonl_reader_discards_oversized_events_and_resumes_at_next_line() {
+        let mut input = std::io::BufReader::new(&b"123456789\n{\"type\":\"ready\"}\n"[..]);
+        assert_eq!(read_pi_json_line(&mut input, 4).unwrap(), Some(Vec::new()));
+        assert_eq!(read_pi_json_line(&mut input, 64).unwrap(), Some(b"{\"type\":\"ready\"}\n".to_vec()));
+        assert_eq!(read_pi_json_line(&mut input, 64).unwrap(), None);
+    }
 
     #[test]
     fn context_window_parser_accepts_pi_token_suffixes() {

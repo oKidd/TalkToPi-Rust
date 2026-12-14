@@ -15,7 +15,7 @@ const { StringDecoder } = require('node:string_decoder');
 const { pathToFileURL, fileURLToPath } = require('node:url');
 const os = require('node:os');
 const { resolvePiInvocation } = require('./pi-runtime.cjs');
-const { readGitStatus, readGitPendingCount, runGitAction, readGitDiff, readGitChangeSummary, publishGitHubRepository, githubAccounts, githubLogin, withGitChildTracker } = require('./git-status.cjs');
+const { readGitStatus, readGitHistory, readGitPendingCount, runGitAction, readGitDiff, readGitChangeSummary, publishGitHubRepository, githubAccounts, githubLogin, withGitChildTracker } = require('./git-status.cjs');
 const { fetchDiscoveryItems, translateDiscoveryItems } = require('./discovery-feed.cjs');
 const { parseWindowsProcessRows, findProjectProcessRoots, measureProcessTree } = require('./process-memory.cjs');
 const performance=globalThis.performance||{now:()=>Date.now()};
@@ -258,7 +258,7 @@ function send(name, value){if(win&&!win.isDestroyed())win.webContents.send('talk
 function publishAssistantStream(client,force=false){
   if(!client.streamId)return;
   if(client.streamTimer){if(!force)return;clearTimeout(client.streamTimer);client.streamTimer=null;}
-  const publish=()=>{client.streamTimer=null;if(!client.streamId)return;const delta=client.pendingStreamDelta||'';client.pendingStreamDelta='';send('assistant-stream',{chatId:client.group?.id||client.chat.id,agentId:client.chat.id,streamId:client.streamId,name:client.chat.name,text:client.lastStreamText||'',delta,time:client.streamTime});};
+  const publish=()=>{client.streamTimer=null;if(!client.streamId)return;const delta=client.pendingStreamDelta||'';client.pendingStreamDelta='';send('assistant-stream',{chatId:client.group?.id||client.chat.id,agentId:client.chat.id,streamId:client.streamId,name:client.chat.name,delta,time:client.streamTime});};
   if(force)publish();else client.streamTimer=setTimeout(publish,50);
 }
 function clearAssistantStream(client){
@@ -372,7 +372,7 @@ function projectDirectory(chatId){const chat=chatById(chatId);if(!chat?.project)
 function copyProjectTree(source,destination){const stat=fs.lstatSync(source);if(stat.isSymbolicLink())throw Error('No se permiten enlaces simbólicos en las operaciones de archivos');if(stat.isDirectory()){fs.mkdirSync(destination);for(const name of fs.readdirSync(source))copyProjectTree(path.join(source,name),path.join(destination,name));}else if(stat.isFile())fs.copyFileSync(source,destination);else throw Error('Tipo de archivo no compatible');}
 function openProjectTerminal(chatId){
   const chat=chatById(chatId);if(!chat)throw Error('Agente no encontrado');projectTerminalDismissed.delete(chatId);if(!projectTerminalLogs.has(chatId))projectTerminalLogs.set(chatId,[]);if(!projectTerminalErrorCounts.has(chatId))projectTerminalErrorCounts.set(chatId,0);const existing=projectTerminalWindows.get(chatId);if(existing&&!existing.isDestroyed()){if(existing.isMinimized())existing.restore();else existing.show();existing.focus();return true;}
-  const terminal=new BrowserWindow({width:900,height:620,minWidth:760,minHeight:360,frame:false,title:path.basename(chat.project||'')||chat.name,transparent:true,backgroundColor:'#00000000',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});projectTerminalWindows.set(chatId,terminal);attachAuxiliaryCloseAnimation(terminal);attachWindowMinimizeAnimation(terminal);terminal.once('ready-to-show',()=>{if(terminal.isDestroyed())return;terminal.webContents.send('talk:window-animation',{state:'open'});terminal.show();});const round=()=>applyRoundedWindowShape(terminal);round();terminal.on?.('resize',round);terminal.on?.('maximize',round);terminal.on?.('unmaximize',round);terminal.on?.('closed',()=>{if(projectTerminalWindows.get(chatId)!==terminal)return;projectTerminalWindows.delete(chatId);projectTerminalDismissed.add(chatId);if(!projectServers.has(chatId)){clearProjectTerminalHistory(chatId);notify();}});
+  const terminal=new BrowserWindow({width:900,height:620,minWidth:760,minHeight:360,frame:false,title:path.basename(chat.project||'')||chat.name,transparent:true,backgroundColor:'#00000000',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});projectTerminalWindows.set(chatId,terminal);attachAuxiliaryCloseAnimation(terminal);attachWindowMinimizeAnimation(terminal);terminal.once('ready-to-show',()=>{if(terminal.isDestroyed())return;terminal.webContents.send('talk:window-animation',{state:'open'});terminal.show();});terminal.on?.('closed',()=>{if(projectTerminalWindows.get(chatId)!==terminal)return;projectTerminalWindows.delete(chatId);projectTerminalDismissed.add(chatId);if(!projectServers.has(chatId)){clearProjectTerminalHistory(chatId);notify();}});
   if(!app.isPackaged)void terminal.loadURL(`http://127.0.0.1:5173/?project-terminal=${encodeURIComponent(chatId)}`);else void terminal.loadFile(path.join(__dirname,'../dist/index.html'),{query:{'project-terminal':chatId}});notify();return true;
 }
 function appendAgentActivityLog(chatId,stream,text){
@@ -381,7 +381,7 @@ function appendAgentActivityLog(chatId,stream,text){
 function agentTerminalState(chatId){const chat=chatById(chatId);if(!chat)throw Error('Agente no encontrado');return {chatId,name:chat.name,project:chat.project,command:'Actividad de Pi · herramientas, cambios y resultados',running:[...clients.values()].some(client=>client.chat.id===chatId&&client.busy),logs:agentActivityLogs.get(chatId)||[]};}
 function openAgentTerminal(chatId){
   const chat=chatById(chatId);if(!chat)throw Error('Agente no encontrado');if(!agentActivityLogs.has(chatId))agentActivityLogs.set(chatId,[]);const existing=agentTerminalWindows.get(chatId);if(existing&&!existing.isDestroyed()){if(existing.isMinimized())existing.restore();else existing.show();existing.focus();return true;}
-  const terminal=new BrowserWindow({width:900,height:620,minWidth:760,minHeight:360,frame:false,title:`Pi · ${chat.name}`,transparent:true,backgroundColor:'#00000000',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});agentTerminalWindows.set(chatId,terminal);attachAuxiliaryCloseAnimation(terminal);attachWindowMinimizeAnimation(terminal);terminal.once('ready-to-show',()=>{if(terminal.isDestroyed())return;terminal.webContents.send('talk:window-animation',{state:'open'});terminal.show();});const round=()=>applyRoundedWindowShape(terminal);round();terminal.on?.('resize',round);terminal.on?.('maximize',round);terminal.on?.('unmaximize',round);terminal.on?.('closed',()=>{if(agentTerminalWindows.get(chatId)===terminal)agentTerminalWindows.delete(chatId);});
+  const terminal=new BrowserWindow({width:900,height:620,minWidth:760,minHeight:360,frame:false,title:`Pi · ${chat.name}`,transparent:true,backgroundColor:'#00000000',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});agentTerminalWindows.set(chatId,terminal);attachAuxiliaryCloseAnimation(terminal);attachWindowMinimizeAnimation(terminal);terminal.once('ready-to-show',()=>{if(terminal.isDestroyed())return;terminal.webContents.send('talk:window-animation',{state:'open'});terminal.show();});terminal.on?.('closed',()=>{if(agentTerminalWindows.get(chatId)===terminal)agentTerminalWindows.delete(chatId);});
   if(!app.isPackaged)void terminal.loadURL(`http://127.0.0.1:5173/?agent-terminal=${encodeURIComponent(chatId)}`);else void terminal.loadFile(path.join(__dirname,'../dist/index.html'),{query:{'agent-terminal':chatId}});return true;
 }
 function formatAgentToolStart(toolName,args={}){const name=String(toolName||'tool'),file=args?.path||args?.file_path||args?.filePath;if(name==='bash')return `$ ${String(args?.command||args?.script||'').slice(0,5000)}`;if(file)return `${name}: ${String(file)}`;return `${name} ${JSON.stringify(args).slice(0,1200)}`;}
@@ -574,7 +574,7 @@ function updateContextUsage(client,message){
 }
 function piRecord(client,r){
   if(r.type==='extension_ui_request'){
-    if(r.method==='confirm'&&r.id){pendingApprovals.set(r.id,client);send('tool-approval',{id:r.id,chatId:client.chat.id,agentName:client.chat.name,title:r.title||'Confirmar acción',message:r.message||''});}
+    if(r.method==='confirm'&&r.id){if(alwaysAllowSensitiveActions){client.child.stdin.write(JSON.stringify({type:'extension_ui_response',id:r.id,confirmed:true})+'\n');return;}pendingApprovals.set(r.id,client);send('tool-approval',{id:r.id,chatId:client.chat.id,agentName:client.chat.name,title:r.title||'Confirmar acción',message:r.message||''});}
     return;
   }
   if(r.type==='response'&&r.id&&client.pending.has(r.id)){
@@ -630,7 +630,10 @@ function piRecord(client,r){
   }
 }
 async function ensurePi(chat,group){
-  if(!chat||!chat.project||!fs.existsSync(chat.project))throw Error('Selecciona una carpeta de proyecto existente para este chat');
+  if(!chat)throw Error('Agente no encontrado');
+  if(chat.project&&!fs.existsSync(chat.project))throw Error('La carpeta del proyecto ya no existe');
+  const workingDir=chat.project||path.join(app.getPath('userData'),'agent-workspace',chat.id);
+  if(!chat.project)fs.mkdirSync(workingDir,{recursive:true});
   const key=group?`${group.id}:${chat.id}`:chat.id;
   if(starting.has(key))return starting.get(key);
   if(clients.has(key)){const client=clients.get(key);clearPiIdleShutdown(client);return client;}
@@ -638,10 +641,10 @@ async function ensurePi(chat,group){
     const args=['--mode','rpc','--session-id',group?group.sessionIds[chat.id]:chat.sessionId,
       '--extension',permissionExtensionPath(),
       ...((chat.modelPreference||modelPreference)?['--model',chat.modelPreference||modelPreference]:[]),
-      '--append-system-prompt',`En TalkToPi te llamas ${chat.name}. Es un nombre breve, único y elegido para que el dictado pueda reconocerte; usa exactamente este nombre y reconócelo como el tuyo.${chat.role?` Tu rol asignado es: ${chat.role}. Actúa de acuerdo con ese rol y prioriza las tareas relacionadas con él, sin dejar de responder a instrucciones explícitas del usuario.`:''} Trabajas en el proyecto ${chat.project}. Cuando el usuario se dirija a ti, responde como ${chat.name}, agente Pi de este chat; no te hagas pasar por otros agentes de la llamada.`];
+      '--append-system-prompt',`En TalkToPi te llamas ${chat.name}. Es un nombre breve, único y elegido para que el dictado pueda reconocerte; usa exactamente este nombre y reconócelo como el tuyo.${chat.role?` Tu rol asignado es: ${chat.role}. Actúa de acuerdo con ese rol y prioriza las tareas relacionadas con él, sin dejar de responder a instrucciones explícitas del usuario.`:''} ${chat.project?`Trabajas en el proyecto ${chat.project}.`:'No tienes un proyecto asignado; conversa normalmente sin asumir que hay uno.'} Cuando el usuario se dirija a ti, responde como ${chat.name}, agente Pi de este chat; no te hagas pasar por otros agentes de la llamada.`];
     if(group||!chat.legacy)args.push('--session-dir',path.join(app.getPath('userData'),'sessions'));
     const invocation=piInvocation(args);
-    const child=spawnManaged(invocation.command,invocation.args,{cwd:chat.project,env:invocation.env,windowsHide:true,stdio:['pipe','pipe','pipe']},'pi');
+    const child=spawnManaged(invocation.command,invocation.args,{cwd:workingDir,env:invocation.env,windowsHide:true,stdio:['pipe','pipe','pipe']},'pi');
     const client={key,chat,group,child,pending:new Map(),model:'',thinkingLevel:'off',contextWindow:0,contextPercent:chat.contextPercent??null,compacting:false,activity:'Conectando con Pi',busy:false,lastText:'',turnError:'',speechPending:'',speechSegmentsQueued:0,firstTokenAt:0};
     clients.set(key,client);notify();
     let startupError;
@@ -881,12 +884,16 @@ function runPrivatePromptQueue(client){
     if(result?.disposition==='handled'){client.busy=false;client.activePromptMessageId='';client.activity='Listo';notify();resumeMic();runPrivatePromptQueue(client);}
   }).catch(error=>{client.busy=false;client.activePromptMessageId='';client.activity='Error';fail(`${client.chat.name}: ${error.message}`);notify();resumeMic();runPrivatePromptQueue(client);});
 }
-async function prompt(chatId,text,source='text',rawImages=[],rawFiles=[]){
+async function prompt(chatId,text,source='text',rawImages=[],rawFiles=[],promptId=''){
   const chat=chatById(chatId);if(!chat)throw Error('Chat no encontrado');
   text=String(text||'').trim();const images=validateImages(rawImages),files=validateFiles(rawFiles);if(!text&&!images.length&&!files.length)throw Error('Mensaje vacío');
   if(!text)text=images.length?'¿Qué aparece en esta imagen?':'¿Puedes revisar los archivos adjuntos?';
-  const client=await ensurePi(chat);if(connected&&participantIds.includes(chat.id))pauseMic();
-  const queue=privatePromptQueues.get(client.key)||[];const id=randomUUID();queue.push({id,text,source,images,files});privatePromptQueues.set(client.key,queue);runPrivatePromptQueue(client);notify();
+  const id=/^[a-zA-Z0-9-]{1,80}$/.test(String(promptId))?String(promptId):randomUUID();
+  if(chat.messages.some(message=>message.id===id)||(privatePromptQueues.get(chat.id)||[]).some(item=>item.id===id))return status();
+  const client=await ensurePi(chat);const queue=privatePromptQueues.get(client.key)||[];
+  if(chat.messages.some(message=>message.id===id)||client.activePromptMessageId===id||queue.some(item=>item.id===id))return status();
+  if(connected&&participantIds.includes(chat.id))pauseMic();
+  queue.push({id,text,source,images,files});privatePromptQueues.set(client.key,queue);runPrivatePromptQueue(client);notify();
 }
 async function retryPrompt(chatId,messageId){
   const chat=chatById(chatId);if(!chat)throw Error('Chat no encontrado');
@@ -920,8 +927,10 @@ function runGroupPromptQueue(client){
     client.busy=false;client.activePromptMessageId='';client.activity='Error';fail(`${client.chat.name}: ${error.message}`);notify();resumeMic();runGroupPromptQueue(client);
   });
 }
-async function groupPrompt(groupId,text,source='text',rawImages=[],targetedIds=null,rawFiles=[]){
+async function groupPrompt(groupId,text,source='text',rawImages=[],targetedIds=null,rawFiles=[],promptId=''){
   const group=groupById(groupId);if(!group)throw Error('Grupo no encontrado');
+  const messageId=/^[a-zA-Z0-9-]{1,80}$/.test(String(promptId))?String(promptId):randomUUID();
+  if(group.messages.some(message=>message.id===messageId)||pendingGroupMessages.has(messageId))return status();
   text=String(text||'').trim();const images=validateImages(rawImages),files=validateFiles(rawFiles);if(!text&&!images.length&&!files.length)throw Error('Mensaje vacío');if(!text)text=images.length?'¿Qué aparece en esta imagen?':'¿Puedes revisar los archivos adjuntos?';
   const everyoneMentioned=/(?:^|\s)@everyone(?![\p{L}\p{N}_-])/iu.test(text);
   const mentioned=everyoneMentioned?group.memberIds:mentionedAgents(group,text);
@@ -930,8 +939,9 @@ async function groupPrompt(groupId,text,source='text',rawImages=[],targetedIds=n
   if(!targets.length||!targets[0])throw Error('El grupo no tiene agentes');
   const agents=targets.map(chatById);
   const sessions=await Promise.all(agents.map(agent=>ensurePi(agent,group)));
+  if(group.messages.some(message=>message.id===messageId)||pendingGroupMessages.has(messageId)||sessions.some(client=>client.activePromptMessageId===messageId||(groupPromptQueues.get(client.key)||[]).some(item=>item.messageId===messageId)))return status();
   if(connected&&activeGroupId===group.id)pauseMic();
-  const messageId=randomUUID();pendingGroupMessages.set(messageId,{text,source,images,files});errorText='';
+  pendingGroupMessages.set(messageId,{text,source,images,files});errorText='';
   sessions.forEach(client=>{
     const queue=groupPromptQueues.get(client.key)||[];queue.push({groupId:group.id,messageId,images,files});groupPromptQueues.set(client.key,queue);
   });
@@ -1093,7 +1103,7 @@ function createChat(){
   const project=current?.project||'';const chat={id:randomUUID(),sessionId:randomUUID(),project,launchCommand:current?.launchCommand||detectProjectLaunchCommand(project),installCommand:current?.installCommand||'',messages:[],createdAt:Date.now(),compactionCount:0,color:randomAgentColor(new Set(chats.map(item=>item.color))),...profile};
   chats.push(chat);selectedId=chat.id;persist();notify();return status();
 }
-const knownPiProviders=[['openai-codex','OpenAI Codex'],['openai','OpenAI API'],['anthropic','Anthropic'],['github-copilot','GitHub Copilot'],['google','Google Gemini'],['openrouter','OpenRouter'],['mistral','Mistral'],['deepseek','DeepSeek'],['xai','xAI'],['groq','Groq']];
+const knownPiProviders=[['openai-codex','OpenAI Codex'],['openai','OpenAI API'],['anthropic','Claude (Anthropic)'],['github-copilot','GitHub Copilot'],['google','Google Gemini'],['openrouter','OpenRouter'],['mistral','Mistral'],['deepseek','DeepSeek'],['xai','xAI'],['groq','Groq']];
 function runPi(args,timeout=15000,cwd){return new Promise((resolve,reject)=>{const invocation=piInvocation(args);const child=spawnManaged(invocation.command,invocation.args,{cwd,env:invocation.env,windowsHide:true,stdio:['ignore','pipe','pipe']},'pi-utility');let out='',err='';const timer=setTimeout(()=>{child.kill();reject(Error('Pi tardó demasiado en responder'));},timeout);child.stdout.on('data',chunk=>out+=String(chunk));child.stderr.on('data',chunk=>err+=String(chunk));child.on('error',error=>{clearTimeout(timer);reject(Error(`No se pudo iniciar Pi: ${error.message}`));});child.on('close',code=>{clearTimeout(timer);if(code!==0&&code!==1)return reject(Error(err.trim()||'Pi terminó con error'));resolve({out,err,code});});});}
 async function generateGitCommitMessage(chat){
   const snapshot=await withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>readGitChangeSummary(chat.project));
@@ -1266,19 +1276,7 @@ async function listInputs(){
     child.on('close',code=>{clearTimeout(timer);if(code!==0)return reject(Error(err.slice(0,300)||'No se pudieron listar micrófonos'));try{const data=JSON.parse(output);inputDevices=data.items;notify();resolve(data);}catch(e){reject(e);}});
   });
 }
-let roundedShapeTimer=null,mainClosePending=false;
-function scheduleRoundedWindowShape(target=win){if(roundedShapeTimer)clearTimeout(roundedShapeTimer);roundedShapeTimer=setTimeout(()=>{roundedShapeTimer=null;applyRoundedWindowShape(target);},60);}
-function applyRoundedWindowShape(target=win){
-  if(process.platform!=='win32'||!target||target.isDestroyed?.()||typeof target.setShape!=='function')return;
-  const {width,height}=target.getContentBounds(),radius=Math.min(12,Math.floor(Math.min(width,height)/2));
-  if(target.isMaximized?.()||radius<1){target.setShape([{x:0,y:0,width,height}]);return;}
-  const rects=[{x:0,y:radius,width,height:Math.max(0,height-radius*2)}];
-  for(let row=0;row<radius;row++){
-    const offset=radius-Math.sqrt(radius*radius-(radius-row-.5)**2),inset=Math.max(0,Math.ceil(offset)),rowWidth=Math.max(0,width-inset*2);
-    rects.push({x:inset,y:row,width:rowWidth,height:1},{x:inset,y:height-1-row,width:rowWidth,height:1});
-  }
-  target.setShape(rects);
-}
+let mainClosePending=false;
 function closeMainWindowAnimated(){
   if(!win||win.isDestroyed()||mainClosePending)return;mainClosePending=true;
   animateWindowTransition(win,'close',()=>{mainClosePending=false;allowClose=true;win.close();});
@@ -1293,7 +1291,7 @@ function createWindow(){
   win=new BrowserWindow({width:1320,height:760,minWidth:760,minHeight:560,frame:false,title:'TalkToPi',transparent:true,backgroundColor:'#00000000',autoHideMenuBar:true,show:false,webPreferences:{preload:path.join(__dirname,'preload.cjs'),contextIsolation:true,nodeIntegration:false,sandbox:true}});
   win.webContents.setZoomFactor(savedInterfaceScale()/100);
   allowClose=false;closePromptOpen=false;
-  applyRoundedWindowShape();win.on?.('resize',()=>scheduleRoundedWindowShape(win));win.on?.('maximize',()=>scheduleRoundedWindowShape(win));win.on?.('unmaximize',()=>scheduleRoundedWindowShape(win));setNotificationBadge(notificationBadgeCount);
+  setNotificationBadge(notificationBadgeCount);
   win.on?.('close',event=>{if(allowClose)return;event.preventDefault();void requestWindowClose();});
   attachWindowMinimizeAnimation(win,()=>syncCallDock(),()=>syncCallDock());
   win.on?.('blur',()=>syncCallDock());win.on?.('focus',()=>syncCallDock());
@@ -1403,6 +1401,7 @@ app.whenReady().then(()=>{
       case 'gitHubLogin':return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>githubLogin(!!data?.force));
       case 'gitPublishGithub':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)throw Error('Este chat todavía no tiene una carpeta de proyecto.');return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>publishGitHubRepository(chat.project,data||{}));}
       case 'gitStatus':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)return {available:false,reason:'Este agente todavía no tiene una carpeta de proyecto.'};return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>readGitStatus(chat.project));}
+      case 'gitHistory':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)return [];return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>readGitHistory(chat.project,data?.offset));}
       case 'gitPendingCount':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)return {available:false,count:0,changes:0,ahead:0};return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>readGitPendingCount(chat.project));}
       case 'gitAction':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)throw Error('Este agente todavía no tiene una carpeta de proyecto.');const result=await withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>runGitAction(chat.project,String(data?.action||''),data||{}));send('diagnostic',`Git · ${chat.name}: ${String(data?.action||'')}`);return result;}
       case 'gitDiff':{const chat=chatById(data?.id);if(!chat)throw Error('Agente no encontrado');if(!chat.project)throw Error('Este agente todavía no tiene una carpeta de proyecto.');return withGitChildTracker((child,kind)=>registerManagedChild(child,kind),()=>readGitDiff(chat.project,String(data?.path||'')));}
@@ -1439,7 +1438,7 @@ app.whenReady().then(()=>{
         if(!canChange(chat))throw Error('El agente empezó a trabajar o inició un servidor; vuelve a intentarlo');
         return {id:chat.id,name:chat.name,project};
       }
-      case 'prompt':return groupById(data?.chatId)?groupPrompt(data.chatId,data?.text,'text',data?.images,null,data?.files):prompt(data?.chatId,data?.text,'text',data?.images,data?.files);
+      case 'prompt':return groupById(data?.chatId)?groupPrompt(data.chatId,data?.text,'text',data?.images,null,data?.files,data?.promptId):prompt(data?.chatId,data?.text,'text',data?.images,data?.files,data?.promptId);
       case 'retryPrompt':return retryPrompt(data?.chatId,data?.messageId);
       case 'cancelQueuedPrompt':{const id=String(data?.id||'');if(!id)throw Error('Prompt no válido');for(const [key,queue] of privatePromptQueues){const next=queue.filter(item=>item.id!==id);if(next.length)privatePromptQueues.set(key,next);else privatePromptQueues.delete(key);}for(const [key,queue] of groupPromptQueues){const next=queue.filter(item=>item.messageId!==id);if(next.length)groupPromptQueues.set(key,next);else groupPromptQueues.delete(key);}if(![...groupPromptQueues.values()].some(queue=>queue.some(item=>item.messageId===id)))pendingGroupMessages.delete(id);notify();return status();}
       case 'interrupt':return interrupt(data?.chatId,data?.agentId);
@@ -1468,11 +1467,24 @@ app.whenReady().then(()=>{
       case 'setupWhisperRuntime':return setupWhisperRuntime();
       case 'piLogin':{
         if(process.platform!=='win32')throw Error('El inicio de sesión interactivo aún solo está disponible en Windows');
-        const invocation=piInvocation();
-        const command=invocation.command===process.execPath?`"${process.execPath}" "${invocation.args[0]}"`:`"${invocation.command}"`;
-        const envPrefix=invocation.command===process.execPath?'set ELECTRON_RUN_AS_NODE=1&& ':'';
-        const terminal=spawnManaged('cmd.exe',['/k',`${envPrefix}${command}`],{windowsHide:false,stdio:'ignore',detached:true},'pi-login');
-        terminal.unref();return {ok:true};
+        const provider=data?.provider;
+        if(!knownPiProviders.some(([id])=>id===provider))throw Error('Proveedor de Pi no válido');
+        const invocation=piInvocation(['auth','login',provider]);
+        // Give Pi a new console with interactive stdin, not NUL handles from Electron.
+        const quote=value=>`'${String(value).replace(/'/g,"''")}'`;
+        const args=invocation.args.map(arg=>`"${arg}"`).join(' ');
+        const script=`$ErrorActionPreference='Stop'; $p=Start-Process -FilePath ${quote(invocation.command)} -ArgumentList ${quote(args)} -WindowStyle Normal -Wait -PassThru; exit $p.ExitCode`;
+        const terminal=spawnManaged('powershell.exe',['-NoProfile','-NonInteractive','-WindowStyle','Hidden','-Command',script],{windowsHide:true,stdio:['ignore','ignore','pipe'],env:invocation.env},'pi-login');
+        let launchError='',stderr='';
+        terminal.stderr.on('data',chunk=>stderr+=String(chunk).slice(0,2000));
+        terminal.once('error',error=>{launchError=`No se pudo abrir Pi: ${error.message}`;});
+        terminal.once('close',code=>send('pi-login-finished',{provider,success:code===0&&!launchError,error:launchError||stderr.trim()}));
+        return {ok:true};
+      }
+      case 'piLogout':{
+        const provider=data?.provider;
+        if(!knownPiProviders.some(([id])=>id===provider))throw Error('Proveedor de Pi no válido');
+        const {out,err,code}=await runPi(['auth','logout',provider]);if(code!==0)throw Error(err.trim()||'No se pudo desconectar la cuenta');return {ok:true,message:out.trim()};
       }
       case 'modelPreference':{const model=String(data?.model||'');if(model&&!model.includes('/'))throw Error('Modelo de Pi no válido');if([...clients.values()].some(client=>client.busy||client.pending.size))throw Error('Espera a que terminen los agentes antes de cambiar el modelo');modelPreference=model;await Promise.all([...clients.values()].map(shutdownPiClient));persist();notify();return status();}
       case 'toggleMute':muted=!muted;persist();if(muted)pauseMic();else resumeMic();notify();return status();

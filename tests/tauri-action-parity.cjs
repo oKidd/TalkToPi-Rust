@@ -78,7 +78,7 @@ test('el estado conectado depende de un proceso Pi vivo, no de respuestas antigu
   assert.match(appSource, /chat\.activity==='Conectando con Pi'/);
   assert.match(appSource, /connected\?:boolean;activity:string/);
   assert.match(tauriRust, /"Conectando con Pi"/);
-  assert.match(appSource, /const canMessage=conversationGroup\?conversationGroup\.memberIds\.length>0:!!conversationSelected\?\.project/);
+  assert.match(appSource, /const canMessage=conversationGroup\?conversationGroup\.memberIds\.length>0:!!conversationSelected;/);
   assert.doesNotMatch(appSource, /AGENT_ONLINE_GRACE_MS/);
 });
 
@@ -159,9 +159,10 @@ test('Inicio actualiza las recomendaciones al arrancar y las ordena por fecha', 
   assert.match(dashboard, /orderedItems\.map\(\(item,index\)=>/);
 });
 
-test('usa 6-luna como modelo global predeterminado si está disponible y no hay preferencia guardada', () => {
-  assert.match(appSource, /if\(s\.modelPreference\)return;const luna=models\.find\(model=>model\.id\.toLowerCase\(\)==='6-luna'\)/);
-  assert.match(appSource, /modelPreference',\{model:`\$\{luna\.provider\}\/\$\{luna\.id\}`\}/);
+test('elige un modelo real del primer proveedor vinculado si no hay preferencia guardada', () => {
+  assert.match(appSource, /if\(status\.modelPreference\|\|initialModelSelectionInFlight\.current\)return/);
+  assert.match(appSource, /providerAuth\.find\(item=>item\.status==='ready'\)/);
+  assert.match(appSource, /modelPreference',\{model:`\$\{firstModel\.provider\}\/\$\{firstModel\.id\}`\}/);
 });
 
 test('Detalles muestra skeletons en vez de datos inventados si no hay agente seleccionado', () => {
@@ -298,7 +299,7 @@ test('el sidebar Git adelanta su módulo y consulta estado con operaciones concu
 
 test('historial Git se carga por separado del estado ligero del sidebar', () => {
   assert.match(tauriRust, /\|\s*"gitHistory"\s*=>\s*\{\s*let snapshot = state\.clone\(\);\s*drop\(state\);\s*git_dispatch/);
-  assert.match(tauriRust, /if action == "gitHistory"\s*\{\s*return git_history\(app, &root\);/);
+  assert.match(tauriRust, /if action == "gitHistory"\s*\{\s*return git_history\(app, &root, data\["offset"\]\.as_u64\(\)\.unwrap_or\(0\)\);/);
   assert.match(tauriRust, /"history":Vec::<Value>::new\(\)/);
   const gitPanel = fs.readFileSync(path.join(root, 'src/GitSourcePanel.tsx'), 'utf8');
   assert.match(gitPanel, /invoke\('gitHistory'/);

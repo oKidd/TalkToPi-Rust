@@ -47,9 +47,10 @@ export default function registerPermissionGate(pi) {
     if (alwaysAllowSensitiveActions()) return undefined;
     const approvalDir=process.env.TALKTOPI_APPROVAL_DIR;
     if(approvalDir){
-      const id=crypto.randomUUID(),base=path.join(approvalDir,id),request={id,title,message:`${event.toolName}\n\n${details}`,agentName:process.env.TALKTOPI_AGENT_NAME||'Pi',chatId:process.env.TALKTOPI_CHAT_ID||''};
+      const id=crypto.randomUUID(),base=path.join(approvalDir,id),request={id,title,message:`${event.toolName}\n\n${details}`,agentName:process.env.TALKTOPI_AGENT_NAME||'Pi',chatId:process.env.TALKTOPI_CHAT_ID||'',streamId:process.env.TALKTOPI_STREAM_ID||''};
       fs.mkdirSync(approvalDir,{recursive:true});fs.writeFileSync(`${base}.request`,JSON.stringify(request));
       for(let attempt=0;attempt<1800;attempt++){
+        if(alwaysAllowSensitiveActions()){fs.rmSync(`${base}.request`,{force:true});fs.rmSync(`${base}.response`,{force:true});return undefined;}
         try{const response=JSON.parse(fs.readFileSync(`${base}.response`,'utf8'));fs.rmSync(`${base}.response`,{force:true});fs.rmSync(`${base}.request`,{force:true});return response.confirmed?undefined:{block:true,reason:'Acción rechazada por el usuario.'};}catch{}
         await new Promise(resolve=>setTimeout(resolve,100));
       }

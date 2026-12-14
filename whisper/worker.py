@@ -117,12 +117,29 @@ def main():
                     with level_lock: latest_level[0] = 0.0
                     emit('level', rms=0.0)
                     clear()
-                    if stream: stream.close(); stream = None
+                    # Stop capture without destroying the device handle. Closing and
+                    # immediately reopening it can fail on Windows after unmuting.
+                    if stream and stream.active:
+                        try: stream.stop()
+                        except Exception as exc:
+                            emit('warning', message=f'Micrófono: no se pudo pausar: {exc}')
+                            try: stream.close()
+                            except Exception: pass
+                            stream = None
                 if kind == 'resume':
                     clear()
                     with level_lock: latest_level[0] = 0.0
                     enabled = True
                     retry = 0
+                    if stream and not stream.active:
+                        try:
+                            stream.start()
+                            emit('state', value='Escuchando')
+                        except Exception as exc:
+                            emit('warning', message=f'Micrófono: reintentando activar: {exc}')
+                            try: stream.close()
+                            except Exception: pass
+                            stream = None
                 if kind == 'device':
                     device = cmd.get('id')
                     if stream: stream.close(); stream = None

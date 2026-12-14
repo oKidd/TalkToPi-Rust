@@ -13,15 +13,28 @@ function gitRuntime(){
   const bundled=process.resourcesPath&&path.join(process.resourcesPath,'runtime','git','cmd','git.exe');
   if(bundled&&fs.existsSync(bundled)){
     const root=path.dirname(path.dirname(bundled));
-    const bin=path.join(root,'mingw64','bin');
-    return {command:bundled,env:{...process.env,PATH:[path.dirname(bundled),bin,process.env.PATH||''].join(path.delimiter),GIT_EXEC_PATH:path.join(root,'mingw64','libexec','git-core')}};
+    const platform=fs.existsSync(path.join(root,'ucrt64','libexec','git-core','git-remote-https.exe'))?'ucrt64':'mingw64';
+    const bin=path.join(root,platform,'bin');
+    return {command:bundled,env:{...process.env,PATH:[path.dirname(bundled),bin,process.env.PATH||''].join(path.delimiter),GIT_EXEC_PATH:path.join(root,platform,'libexec','git-core')}};
   }
   return {command:'git',env:process.env};
 }
 
 async function git(cwd, args, timeout = 8000) {
-  const runtime=gitRuntime(),result=run(runtime.command,['-C',cwd,...args],{encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout,env:runtime.env});
-  trackGitChild(result.child);const {stdout}=await result;return stdout;
+  const runtime=gitRuntime(),transport=['push','pull','fetch','ls-remote'].includes(args[0]),duration=transport?Math.max(timeout,45000):timeout;
+  const bundled=transport&&process.resourcesPath&&runtime.command===path.join(process.resourcesPath,'runtime','git','cmd','git.exe');
+  const env=transport?{...runtime.env,GIT_TERMINAL_PROMPT:'0',GCM_INTERACTIVE:'never',...(bundled?{GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_COUNT:'2',GIT_CONFIG_KEY_0:'credential.helper',GIT_CONFIG_VALUE_0:'',GIT_CONFIG_KEY_1:'credential.helper',GIT_CONFIG_VALUE_1:'manager'}:{})}:runtime.env;
+  const result=run(runtime.command,['-C',cwd,...args],{encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout:duration,env});
+  trackGitChild(result.child);
+  try{const {stdout}=await result;return stdout;}
+  catch(error){
+    if(transport&&error.killed)throw Error('Git tardó demasiado en responder. Comprueba tu conexión o conecta tu cuenta de GitHub y vuelve a intentarlo.');
+    if(!transport||!String(error.stderr||'').includes('error occurred while reading the configuration files'))throw error;
+    const retry=run(runtime.command,['-C',cwd,...args],{encoding:'utf8',windowsHide:true,maxBuffer:8*1024*1024,timeout:duration,env:{...env,GIT_CONFIG_NOSYSTEM:'1',GIT_CONFIG_COUNT:'2',GIT_CONFIG_KEY_0:'credential.helper',GIT_CONFIG_VALUE_0:'',GIT_CONFIG_KEY_1:'credential.helper',GIT_CONFIG_VALUE_1:'manager'}});
+    trackGitChild(retry.child);
+    try{const {stdout}=await retry;return stdout;}
+    catch(retryError){if(retryError.killed)throw Error('Git tardó demasiado en responder. Comprueba tu conexión o conecta tu cuenta de GitHub y vuelve a intentarlo.');throw retryError;}
+  }
 }
 async function gitManager(args,timeout=30000){const runtime=gitRuntime(),result=run(runtime.command,['credential-manager',...args],{encoding:'utf8',windowsHide:true,maxBuffer:1024*1024,timeout,env:runtime.env});trackGitChild(result.child);const {stdout}=await result;return stdout.trim();}
 async function githubAccounts(){try{return {available:true,accounts:(await gitManager(['github','list'])).split(/\r?\n/).map(value=>value.trim()).filter(Boolean)};}catch(error){return {available:false,accounts:[],error:String(error.stderr||error.message||'Git Credential Manager no está disponible').trim()};}}
@@ -46,6 +59,17 @@ const parseHistoryCommit = line => {
   const [hash, shortHash, subject, author, date, decorations] = line.split('\x1f');
   return { hash, shortHash, subject, author, date, decorations };
 };
+
+async function readGitHistory(projectPath, offset=0) {
+  const root=await repositoryRoot(projectPath);
+  if(!root)return [];
+  const skip=Number.isSafeInteger(offset)&&offset>=0?offset:0;
+  const output=await git(root,['log','--all','--date-order',`--skip=${skip}`,'-40','--format=%H%x1f%h%x1f%s%x1f%an%x1f%aI%x1f%D']).catch(error=>{
+    if(String(error.stderr||'').includes('does not have any commits yet'))return '';
+    throw error;
+  });
+  return output.trim().split(/\r?\n/).filter(Boolean).map(parseHistoryCommit);
+}
 
 async function readGitPendingCount(projectPath) {
   const root=await repositoryRoot(projectPath);
@@ -268,4 +292,4 @@ async function readGitDiff(projectPath, filePath) {
   return { path: filePath, working, staged, untracked: change.kind === 'untracked' };
 }
 
-module.exports = { readGitStatus, readGitPendingCount, runGitAction, readGitDiff, readGitChangeSummary, publishGitHubRepository, validateGitHubRepositoryName, githubAccounts, githubLogin, withGitChildTracker };
+module.exports = { readGitStatus, readGitHistory, readGitPendingCount, runGitAction, readGitDiff, readGitChangeSummary, publishGitHubRepository, validateGitHubRepositoryName, githubAccounts, githubLogin, withGitChildTracker };
